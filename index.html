@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e2a1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>揮桿教練</title>
+<style>
+/* VOICE: 練習場上的教練，短句、大字、一眼看懂
+   IDEA: 打位上的計分螢幕 + 草皮
+   PICTURE: 即時鏡頭畫面與骨架就是主角
+   COLOUR/TYPE: 深草綠底、白字、旗桿黃強調；系統中文字體
+   LAYOUT: 上方鏡頭，下方回饋卡與分頁 */
+:root{--bg:#0e2a1f;--panel:#143829;--line:#24503c;--ink:#f3f7f2;--mute:#a9c2b4;--acc:#ffd23f;--bad:#ff7a59;--ok:#7ee08a;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 64px) env(safe-area-inset-left);overflow-x:clip}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px}
+header h1{font-size:19px;margin:0;font-weight:700;flex:1}
+.pill{font-size:14px;padding:4px 10px;border-radius:99px;background:var(--panel);border:1px solid var(--line);white-space:nowrap}
+.pill.live{background:var(--acc);color:#1b1b1b;border-color:var(--acc)}
+#fps{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.view{display:none;padding:0 12px}.view.on{display:block}
+.stage{position:relative;margin:0 auto;background:#06150f;border-radius:14px;overflow:hidden;max-height:62vh;aspect-ratio:9/16;max-width:100%}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.stage .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute);font-size:16px}
+.phase{position:absolute;left:10px;top:10px;font-size:22px;font-weight:800;text-shadow:0 2px 8px #000a}
+.flash{position:absolute;left:0;right:0;bottom:0;padding:14px;font-size:20px;font-weight:700;background:linear-gradient(transparent,#000c);display:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:8px 14px}
+button{cursor:pointer;font-weight:600}
+button.primary{background:var(--acc);color:#1a1a1a;border-color:var(--acc);flex:1;font-size:18px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.5}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.score{display:flex;align-items:baseline;gap:10px}
+.score b{font-size:44px;line-height:1;font-variant-numeric:tabular-nums}
+.tip{font-size:18px;font-weight:600;margin:6px 0 0}
+.ai{color:var(--mute);margin-top:8px;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{color:var(--mute);font-weight:500}
+.g{color:var(--ok)}.b{color:var(--bad)}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.keys figure{margin:0}.keys canvas{width:100%;border-radius:8px;background:#06150f;display:block}
+.keys figcaption{font-size:13px;color:var(--mute);text-align:center}
+.cmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cmp h3{font-size:15px;margin:4px 0}
+.cmp canvas{width:100%;border-radius:10px;background:#06150f;display:block}
+label{display:block;margin:12px 0 4px;color:var(--mute);font-size:14px}
+.seg{display:flex;gap:6px}.seg button{flex:1}.seg button.on{background:var(--acc);color:#1a1a1a;border-color:var(--acc)}
+.hist{display:grid;gap:8px}
+.hist .item{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px}
+.hist .item canvas{width:56px;border-radius:6px}
+.hist .item div{flex:1;font-size:14px}
+.small{font-size:13px;color:var(--mute)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0a2018;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;background:none;min-height:58px;font-size:15px;color:var(--mute)}
+nav button.on{color:var(--acc)}
+.prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--acc)}
+@media(min-width:900px){.wrap{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:16px;align-items:start}}
+</style>
+</head>
+<body>
+<header><h1>揮桿教練</h1><span id="fps"></span><span class="pill" id="status">載入中</span></header>
+
+<section class="view on" id="v-live">
+  <div class="wrap">
+    <div>
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div class="phase" id="phase"></div>
+        <div class="flash" id="flash"></div>
+        <div class="msg" id="stageMsg">手機用腳架架好，正面對著自己（看得到頭到腳），<br>按「開始」後擺好準備姿勢就會自動偵測每一桿。</div>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnStart">開始即時教練</button>
+        <button id="btnUpload">上傳影片</button>
+        <input type="file" id="file" accept="video/*" hidden>
+      </div>
+      <div class="prog" id="prog" hidden><i></i></div>
+    </div>
+    <div>
+      <div class="card" id="result">
+        <div class="score"><b id="score">–</b><span class="small" id="scoreLbl">揮完一桿後顯示分數（與職業參考範圍比較）</span></div>
+        <p class="tip" id="tip"></p>
+        <div class="ai" id="ai"></div>
+        <div class="row" id="resBtns" hidden><button id="btnReplay">慢動作重播</button><button id="btnBest">設為我的最佳</button><button id="btnCmp">和職業比較</button></div>
+      </div>
+      <div class="card" id="keysCard" hidden><div class="keys" id="keys"></div></div>
+      <div class="card" id="metricsCard" hidden><table id="metrics"></table><p class="small">參考範圍為教學常用的職業選手概略值，會因球桿、體型而不同；手機單鏡頭估算的角度有誤差，適合看趨勢。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-cmp">
+  <div class="card">
+    <label for="cmpTarget">比較對象</label>
+    <select id="cmpTarget"></select>
+    <div class="row"><button id="btnPro">上傳職業選手影片</button><input type="file" id="proFile" accept="video/*" hidden></div>
+    <label for="proSpeed">職業影片播放速度（慢動作影片請選對應倍率）</label>
+    <select id="proSpeed"><option value="1">一般速度</option><option value="0.5">1/2 慢動作</option><option value="0.25">1/4 慢動作</option><option value="0.125">1/8 慢動作</option></select>
+    <p class="small">找一支同角度（正面或側面）、看得到全身的職業選手揮桿影片存到手機再上傳，App 會自動抓出四個關鍵位置來對照。</p>
+    <div class="prog" id="prog2" hidden><i></i></div>
+  </div>
+  <div id="cmpBody"><p class="small">先揮一桿，或從「紀錄」選一桿，再選比較對象。</p></div>
+</section>
+
+<section class="view" id="v-hist"><div class="card"><div class="hist" id="hist"></div></div></section>
+
+<section class="view" id="v-set">
+  <div class="card">
+    <label>慣用手</label><div class="seg" data-k="hand"><button data-v="R">右打</button><button data-v="L">左打</button></div>
+    <label>拍攝角度</label><div class="seg" data-k="view"><button data-v="face">正面</button><button data-v="dtl">側面（後方）</button></div>
+    <label>姿勢模型</label><div class="seg" data-k="model"><button data-v="lite">快速</button><button data-v="full">精準</button></div>
+    <label>語音回饋</label><div class="seg" data-k="voice"><button data-v="1">開</button><button data-v="0">關</button></div>
+    <label for="apiKey">AI 教練（選用）：Anthropic API key</label>
+    <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…" style="width:100%">
+    <p class="small">填入後，每一桿會把關鍵影格與數據送給 Claude，得到像教練一樣的建議。Key 只存在這支手機的瀏覽器。</p>
+  </div>
+</section>
+
+<nav id="nav"><button data-v="live" class="on">即時</button><button data-v="cmp">比較</button><button data-v="hist">紀錄</button><button data-v="set">設定</button></nav>
+<script type="module" src="app.js"></script>
+</body>
+</html>
