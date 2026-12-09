@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0e2a1f">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>揮桿教練</title>
+<title>Swing Coach 揮桿教練</title>
 <style>
 /* VOICE: 練習場上的教練，短句、大字、一眼看懂
    IDEA: 打位上的計分螢幕 + 草皮
@@ -65,7 +65,7 @@ nav button.on{color:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>揮桿教練</h1><span id="fps"></span><span class="pill" id="status">載入中</span></header>
+<header><h1 data-i="title">揮桿教練</h1><span id="fps"></span><span class="pill" id="status" data-i="loading">載入中</span></header>
 
 <section class="view on" id="v-live">
   <div class="wrap">
@@ -75,57 +75,58 @@ nav button.on{color:var(--acc)}
         <canvas id="overlay"></canvas>
         <div class="phase" id="phase"></div>
         <div class="flash" id="flash"></div>
-        <div class="msg" id="stageMsg">手機用腳架架好，正面對著自己（看得到頭到腳），想看螢幕就點「鏡頭」切成前鏡頭，<br>按「開始」後擺好準備姿勢就會自動偵測每一桿。</div>
+        <div class="msg" id="stageMsg" data-i="stageMsg"></div>
       </div>
       <div class="row">
-        <button class="primary" id="btnStart">開始即時教練</button>
-        <button id="btnCam" aria-label="切換前後鏡頭">鏡頭：後</button>
-        <button id="btnUpload">上傳影片</button>
+        <button class="primary" id="btnStart" data-i="start">開始即時教練</button>
+        <button id="btnCam" data-ia="camAria">鏡頭：後</button>
+        <button id="btnUpload" data-i="upload">上傳影片</button>
         <input type="file" id="file" accept="video/*" hidden>
       </div>
       <div class="prog" id="prog" hidden><i></i></div>
     </div>
     <div>
       <div class="card" id="result">
-        <div class="score"><b id="score">–</b><span class="small" id="scoreLbl">揮完一桿後顯示分數（與職業參考範圍比較）</span></div>
+        <div class="score"><b id="score">–</b><span class="small" id="scoreLbl" data-i="scoreHint"></span></div>
         <p class="tip" id="tip"></p>
         <div class="ai" id="ai"></div>
-        <div class="row" id="resBtns" hidden><button id="btnReplay">慢動作重播</button><button id="btnBest">設為我的最佳</button><button id="btnCmp">和職業比較</button></div>
+        <div class="row" id="resBtns" hidden><button id="btnReplay" data-i="replay"></button><button id="btnBest" data-i="setBest"></button><button id="btnCmp" data-i="comparePro"></button></div>
       </div>
       <div class="card" id="keysCard" hidden><div class="keys" id="keys"></div></div>
-      <div class="card" id="metricsCard" hidden><table id="metrics"></table><p class="small">參考範圍為教學常用的職業選手概略值，會因球桿、體型而不同；手機單鏡頭估算的角度有誤差，適合看趨勢。</p></div>
+      <div class="card" id="metricsCard" hidden><table id="metrics"></table><p class="small" data-i="refNote"></p></div>
     </div>
   </div>
 </section>
 
 <section class="view" id="v-cmp">
   <div class="card">
-    <label for="cmpTarget">比較對象</label>
+    <label for="cmpTarget" data-i="cmpTarget"></label>
     <select id="cmpTarget"></select>
-    <div class="row"><button id="btnPro">上傳職業選手影片</button><input type="file" id="proFile" accept="video/*" hidden></div>
-    <label for="proSpeed">職業影片播放速度（慢動作影片請選對應倍率）</label>
-    <select id="proSpeed"><option value="1">一般速度</option><option value="0.5">1/2 慢動作</option><option value="0.25">1/4 慢動作</option><option value="0.125">1/8 慢動作</option></select>
-    <p class="small">找一支同角度（正面或側面）、看得到全身的職業選手揮桿影片存到手機再上傳，App 會自動抓出四個關鍵位置來對照。</p>
+    <div class="row"><button id="btnPro" data-i="uploadPro"></button><input type="file" id="proFile" accept="video/*" hidden></div>
+    <label for="proSpeed" data-i="proSpeed"></label>
+    <select id="proSpeed"><option value="1" data-i="sp1"></option><option value="0.5" data-i="sp2"></option><option value="0.25" data-i="sp4"></option><option value="0.125" data-i="sp8"></option></select>
+    <p class="small" data-i="proHint"></p>
     <div class="prog" id="prog2" hidden><i></i></div>
   </div>
-  <div id="cmpBody"><p class="small">先揮一桿，或從「紀錄」選一桿，再選比較對象。</p></div>
+  <div id="cmpBody"><p class="small" data-i="cmpEmpty"></p></div>
 </section>
 
 <section class="view" id="v-hist"><div class="card"><div class="hist" id="hist"></div></div></section>
 
 <section class="view" id="v-set">
   <div class="card">
-    <label>慣用手</label><div class="seg" data-k="hand"><button data-v="R">右打</button><button data-v="L">左打</button></div>
-    <label>拍攝角度</label><div class="seg" data-k="view"><button data-v="face">正面</button><button data-v="dtl">側面（後方）</button></div>
-    <label>姿勢模型</label><div class="seg" data-k="model"><button data-v="lite">快速</button><button data-v="full">精準</button></div>
-    <label>語音回饋</label><div class="seg" data-k="voice"><button data-v="1">開</button><button data-v="0">關</button></div>
-    <label for="apiKey">AI 教練（選用）：Anthropic API key</label>
+    <label data-i="langLbl"></label><div class="seg" data-k="lang"><button data-v="zh">中文</button><button data-v="en">English</button></div>
+    <label data-i="hand"></label><div class="seg" data-k="hand"><button data-v="R" data-i="right"></button><button data-v="L" data-i="left"></button></div>
+    <label data-i="viewLbl"></label><div class="seg" data-k="view"><button data-v="face" data-i="face"></button><button data-v="dtl" data-i="dtl"></button></div>
+    <label data-i="modelLbl"></label><div class="seg" data-k="model"><button data-v="lite" data-i="fast"></button><button data-v="full" data-i="accurate"></button></div>
+    <label data-i="voiceLbl"></label><div class="seg" data-k="voice"><button data-v="1" data-i="on"></button><button data-v="0" data-i="off"></button></div>
+    <label for="apiKey" data-i="apiLbl"></label>
     <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…" style="width:100%">
-    <p class="small">填入後，每一桿會把關鍵影格與數據送給 Claude，得到像教練一樣的建議。Key 只存在這支手機的瀏覽器。</p>
+    <p class="small" data-i="apiHint"></p>
   </div>
 </section>
 
-<nav id="nav"><button data-v="live" class="on">即時</button><button data-v="cmp">比較</button><button data-v="hist">紀錄</button><button data-v="set">設定</button></nav>
-<script type="module" src="app.js?v=3"></script>
+<nav id="nav"><button data-v="live" class="on" data-i="navLive"></button><button data-v="cmp" data-i="navCmp"></button><button data-v="hist" data-i="navHist"></button><button data-v="set" data-i="navSet"></button></nav>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

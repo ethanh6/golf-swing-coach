@@ -13,7 +13,7 @@ export function sideIdx(hand) {
   return {
     leadSh: g(lead, 'Sh'), trailSh: g(trail, 'Sh'), leadEl: g(lead, 'El'), leadWr: g(lead, 'Wr'),
     leadHip: g(lead, 'Hip'), trailHip: g(trail, 'Hip'), leadAn: g(lead, 'An'), trailAn: g(trail, 'An'),
-    trailKn: g(trail, 'Kn'), trailHipI: g(trail, 'Hip'), leadName: lead === 'l' ? '左' : '右', trailName: trail === 'l' ? '左' : '右'
+    trailKn: g(trail, 'Kn'), trailHipI: g(trail, 'Hip')
   };
 }
 
@@ -113,18 +113,18 @@ function spineTilt(f) {
 
 // 教學常用參考值（概略，來自常見的巡迴賽選手生物力學平均；不同球桿與體型會有差異）
 export const REF = [
-  { k: 'tempo', label: '節奏比（上桿:下桿）', unit: ': 1', lo: 2.7, hi: 3.3, tol: 0.8, d: 1 },
-  { k: 'backT', label: '上桿時間', unit: '秒', lo: 0.7, hi: 1.0, tol: 0.3, d: 2 },
-  { k: 'downT', label: '下桿時間', unit: '秒', lo: 0.22, hi: 0.32, tol: 0.12, d: 2 },
-  { k: 'shTurn', label: '頂點轉肩', unit: '°', lo: 85, hi: 105, tol: 25, d: 0 },
-  { k: 'hipTurn', label: '頂點轉髖', unit: '°', lo: 35, hi: 55, tol: 20, d: 0 },
-  { k: 'xf', label: 'X-Factor（肩髖差）', unit: '°', lo: 40, hi: 60, tol: 20, d: 0 },
-  { k: 'leadArm', label: '頂點前導手臂', unit: '°', lo: 160, hi: 180, tol: 25, d: 0 },
-  { k: 'head', label: '頭部移動', unit: 'cm', lo: 0, hi: 6, tol: 8, d: 0 },
-  { k: 'hipSway', label: '上桿臀部側滑', unit: 'cm', lo: 0, hi: 6, tol: 8, d: 0, face: 1 },
-  { k: 'spine', label: '擊球前傾角變化', unit: '°', lo: 0, hi: 6, tol: 10, d: 0 },
-  { k: 'stance', label: '站姿寬（腳/肩）', unit: '倍', lo: 0.9, hi: 1.35, tol: 0.4, d: 2, face: 1 },
-  { k: 'shift', label: '收桿重心前移', unit: '%', lo: 60, hi: 130, tol: 50, d: 0, face: 1 },
+  { k: 'tempo', unit: 'ratio', lo: 2.7, hi: 3.3, tol: 0.8, d: 1 },
+  { k: 'backT', unit: 's', lo: 0.7, hi: 1.0, tol: 0.3, d: 2 },
+  { k: 'downT', unit: 's', lo: 0.22, hi: 0.32, tol: 0.12, d: 2 },
+  { k: 'shTurn', unit: 'deg', lo: 85, hi: 105, tol: 25, d: 0 },
+  { k: 'hipTurn', unit: 'deg', lo: 35, hi: 55, tol: 20, d: 0 },
+  { k: 'xf', unit: 'deg', lo: 40, hi: 60, tol: 20, d: 0 },
+  { k: 'leadArm', unit: 'deg', lo: 160, hi: 180, tol: 25, d: 0 },
+  { k: 'head', unit: 'cm', lo: 0, hi: 6, tol: 8, d: 0 },
+  { k: 'hipSway', unit: 'cm', lo: 0, hi: 6, tol: 8, d: 0, face: 1 },
+  { k: 'spine', unit: 'deg', lo: 0, hi: 6, tol: 10, d: 0 },
+  { k: 'stance', unit: 'x', lo: 0.9, hi: 1.35, tol: 0.4, d: 2, face: 1 },
+  { k: 'shift', unit: 'pct', lo: 60, hi: 130, tol: 50, d: 0, face: 1 },
 ];
 
 export function scoreOf(r, v) {
@@ -162,28 +162,13 @@ export function analyze(sw, opt = {}) {
   const rows = REF.filter(r => !(r.face && view !== 'face')).map(r => ({ ...r, v: m[r.k], s: scoreOf(r, m[r.k]) }));
   const valid = rows.filter(r => r.s != null);
   const score = valid.length ? Math.round(valid.reduce((a, r) => a + r.s, 0) / valid.length) : null;
-  return { m, rows, score, tip: pickTip(rows, I) };
+  return { m, rows, score, tip: pickTip(rows) };
 }
 
-export function pickTip(rows, I) {
+// 回傳要修正的項目與方向，文字由介面依語言產生
+export function pickTip(rows) {
   const bad = rows.filter(r => r.s != null && r.s < 100).sort((a, b) => a.s - b.s)[0];
-  if (!bad) return { k: null, text: '這一桿各項都在職業參考範圍內，保持這個感覺！' };
-  const low = bad.v < bad.lo, L = I ? I.leadName : '左', T = I ? I.trailName : '右';
-  const tips = {
-    tempo: low ? '下桿太急了，上桿慢一點，到頂點停半拍再下桿。' : '下桿不夠果斷，從頂點開始加速通過球。',
-    backT: low ? '上桿太快，放慢上桿，讓身體轉完整。' : '上桿有點拖，保持流暢的節奏。',
-    downT: low ? '下桿很快，注意順序：先轉髖，再帶手臂。' : '下桿速度偏慢，用下半身帶動加速。',
-    shTurn: low ? '上桿肩膀再多轉一點，讓背部對著目標。' : '肩膀轉過頭了，控制上桿幅度。',
-    hipTurn: low ? '上桿讓臀部跟著轉一些，不要鎖死。' : `臀部轉太多，${T}膝穩住，製造扭轉。`,
-    xf: low ? '上半身多轉、下半身穩住，拉出肩髖扭轉差。' : '扭轉差很大，注意下桿別讓上半身先衝。',
-    leadArm: `上桿時${L}手臂保持伸直，揮桿半徑更大。`,
-    head: '頭部保持穩定，眼睛盯住球直到擊球後。',
-    hipSway: `上桿時臀部不要往${T}側滑，想像在桶子裡原地轉身。`,
-    spine: '擊球時保持前傾角度，不要提早站起來。',
-    stance: low ? '站寬一點，雙腳約與肩同寬。' : '站得太寬了，縮小一點比較好轉身。',
-    shift: low ? `收桿時重心要完全移到${L}腳，${T}腳跟抬起面向目標。` : '重心移得太過，收桿要能站穩。',
-  };
-  return { k: bad.k, text: tips[bad.k] };
+  return bad ? { k: bad.k, low: bad.v < bad.lo } : { k: null, low: false };
 }
 
 // 姿勢準備時的即時提示（揮桿前）
@@ -191,7 +176,7 @@ export function addressCheck(f, view) {
   if (view !== 'face' || !f || !f.F.ok) return null;
   const asp = f.asp || 1, an = Math.abs(f.lm[27].x - f.lm[28].x) * asp, r = f.F.shW ? an / f.F.shW : null;
   if (r == null) return null;
-  if (r < 0.8) return '站寬一點';
-  if (r > 1.5) return '站窄一點';
+  if (r < 0.8) return 'wider';
+  if (r > 1.5) return 'narrower';
   return null;
 }

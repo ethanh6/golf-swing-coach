@@ -1,24 +1,26 @@
 import { PoseLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
-import { SwingDetector, analyze, addressCheck, REF } from './analysis.js?v=3';
+import { SwingDetector, analyze, addressCheck, REF } from './analysis.js?v=4';
+import { t, setLang, getLang, applyStatic } from './i18n.js?v=4';
 
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('golf.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('golf.' + k, JSON.stringify(v)); return true; } catch { return false; } },
 };
-const S = Object.assign({ hand: 'R', view: 'face', model: 'lite', voice: '1', cam: 'environment' }, store.get('settings', {}));
+const S = Object.assign({ hand: 'R', view: 'face', model: 'lite', voice: '1', cam: 'environment', lang: /^zh/i.test(navigator.language || '') ? 'zh' : 'en' }, store.get('settings', {}));
+setLang(S.lang);
 const saveS = () => store.set('settings', S);
 
 // ---------- 姿勢模型 ----------
 let pose = null, fileset = null, lastTs = 0;
 const nextTs = () => (lastTs = Math.max(lastTs + 1, Math.round(performance.now())));
 async function loadPose() {
-  status('載入模型…');
+  status(t('loadingModel'));
   fileset ??= await FilesetResolver.forVisionTasks('./vendor/wasm');
   const opts = d => ({ baseOptions: { modelAssetPath: `./models/pose_${S.model}.task`, delegate: d }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
   try { pose = await PoseLandmarker.createFromOptions(fileset, opts('GPU')); }
   catch (e) { console.warn('GPU 失敗，改用 CPU', e); pose = await PoseLandmarker.createFromOptions(fileset, opts('CPU')); }
-  status('準備好了');
+  status(t('ready'));
 }
 
 // ---------- 影格暫存（小尺寸畫面，用於重播與關鍵影格） ----------
@@ -63,16 +65,16 @@ function drawLive(f) {
 }
 
 // ---------- 聲音 ----------
-let actx = null, zhVoice = null;
+let actx = null, voice = null;
 function unlockAudio() {
   try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch {}
   try { const u = new SpeechSynthesisUtterance(''); speechSynthesis.speak(u); } catch {}
 }
-function pickVoice() { try { const v = speechSynthesis.getVoices(); zhVoice = v.find(x => /zh[-_]TW/i.test(x.lang)) || v.find(x => /zh/i.test(x.lang)) || null; } catch {} }
+function pickVoice() { try { const v = speechSynthesis.getVoices(); voice = getLang() === 'en' ? (v.find(x => /^en[-_]US/i.test(x.lang)) || v.find(x => /^en/i.test(x.lang)) || null) : (v.find(x => /zh[-_]TW/i.test(x.lang)) || v.find(x => /zh/i.test(x.lang)) || null); } catch {} }
 try { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; } catch {}
-function say(t) {
-  if (S.voice !== '1' || !t) return;
-  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'zh-TW'; if (zhVoice) u.voice = zhVoice; u.rate = 1.05; speechSynthesis.speak(u); } catch {}
+function say(txt) {
+  if (S.voice !== '1' || !txt) return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = getLang() === 'en' ? 'en-US' : 'zh-TW'; if (voice) u.voice = voice; u.rate = 1.05; speechSynthesis.speak(u); } catch {}
 }
 function beep(freq = 880, dur = 0.09, n = 1) {
   if (!actx) return;
@@ -80,13 +82,13 @@ function beep(freq = 880, dur = 0.09, n = 1) {
 }
 
 // ---------- 揮桿偵測 ----------
-const PH = { idle: '', address: '準備姿勢 ✓', back: '上桿', down: '下桿', follow: '收桿', done: '分析中' };
+const PH = p => p === 'idle' ? '' : t('ph_' + p);
 let det, addrSaid = '';
 function newDetector(handlers = {}) {
   return new SwingDetector({
     bufMax: POOL - 10,
-    onPhase: p => { if (handlers.quiet) return; $('phase').textContent = PH[p] || ''; if (p === 'address') { beep(1046, 0.08); } },
-    onCue: c => { if (handlers.quiet) return; if (c === 'head') { beep(220, 0.12, 2); flash('頭部移動太多'); } },
+    onPhase: p => { if (handlers.quiet) return; $('phase').textContent = PH(p); if (p === 'address') { beep(1046, 0.08); } },
+    onCue: c => { if (handlers.quiet) return; if (c === 'head') { beep(220, 0.12, 2); flash(t('headCue')); } },
     onSwing: sw => (handlers.onSwing || onMySwing)(sw),
   });
 }
@@ -108,19 +110,19 @@ async function startLive() {
   try {
     if (!pose) await loadPose();
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: S.cam }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-  } catch (e) { status('無法開啟鏡頭'); $('stageMsg').textContent = '無法開啟鏡頭：' + (e.message || e) + '。請確認是用 https 網址開啟，並允許相機權限。'; return; }
+  } catch (e) { status(t('camFail')); $('stageMsg').textContent = t('camFailMsg', { e: e.message || e }); return; }
   video.srcObject = stream; await video.play();
   $('stage').classList.toggle('mirror', S.cam === 'user');
   $('stage').style.aspectRatio = `${video.videoWidth}/${video.videoHeight}`;
   $('stageMsg').style.display = 'none'; running = true; det = newDetector(); addrSaid = '';
-  $('btnStart').textContent = '停止'; status('偵測中', true);
+  $('btnStart').textContent = t('stop'); status(t('detecting'), true);
   try { wake = await navigator.wakeLock?.request('screen'); } catch {}
-  say('擺好準備姿勢就可以開始揮桿');
+  say(t('getReady'));
   requestAnimationFrame(loop);
 }
 function stopLive() {
   running = false; stream?.getTracks().forEach(t => t.stop()); video.srcObject = null; wake?.release?.(); wake = null;
-  $('btnStart').textContent = '開始即時教練'; status('已停止'); $('phase').textContent = '';
+  $('btnStart').textContent = t('start'); status(t('stopped')); $('phase').textContent = '';
 }
 function loop() {
   if (!running) return;
@@ -129,7 +131,7 @@ function loop() {
     const f = process(video, performance.now() / 1000, det);
     if (f) {
       drawLive(f); frames++;
-      if (det.state === 'address' && !addrSaid) { const c = addressCheck(det.addr, S.view); if (c) { addrSaid = c; say(c); } else addrSaid = 'ok'; }
+      if (det.state === 'address' && !addrSaid) { const c = addressCheck(det.addr, S.view); if (c) { addrSaid = c; say(t(c)); } else addrSaid = 'ok'; }
       if (det.state === 'idle') addrSaid = '';
     }
     const now = performance.now(); if (now - fpsT > 1000) { $('fps').textContent = frames + ' fps'; frames = 0; fpsT = now; }
@@ -147,34 +149,42 @@ function packKeys(sw) {
 function onMySwing(sw, opt = {}) {
   sw.frames.forEach(f => f.img = cloneCanvas(f.img));
   const an = analyze(sw, { hand: S.hand, view: S.view, timeScale: 1 });
-  const rec = { id: Date.now(), t: Date.now(), score: an.score, m: an.m, tip: an.tip.text, view: S.view, hand: S.hand, keys: packKeys(sw) };
+  const rec = { id: Date.now(), t: Date.now(), score: an.score, m: an.m, tipK: an.tip.k, tipLow: an.tip.low, tip: tipText(an.tip, S.hand), view: S.view, hand: S.hand, keys: packKeys(sw) };
   current = { sw, an, rec };
   const hist = store.get('hist', []); hist.unshift(rec); while (hist.length > 30) hist.pop();
   while (!store.set('hist', hist) && hist.length > 1) hist.pop();
   showResult(current);
-  const sc = an.score != null ? `${an.score} 分。` : '';
-  say(sc + an.tip.text); flash(an.tip.text, 4000);
+  const sc = an.score != null ? t('scoreSay', { s: an.score }) + ' ' : '', tx = tipText(an.tip, S.hand);
+  say(sc + tx); flash(tx, 4000);
   if (store.get('apiKey', '')) aiCoach(current);
 }
-const fmt = (r, v) => v == null || !isFinite(v) ? '–' : (+v).toFixed(r.d) + (r.unit === '°' ? '°' : r.unit === ': 1' ? '' : ' ' + r.unit);
-const refTxt = r => r.k === 'tempo' ? `${r.lo}–${r.hi}` : `${r.lo}–${r.hi}${r.unit === '°' ? '°' : ' ' + r.unit}`;
+const unit = u => ({ deg: '°', ratio: '', s: ' ' + t('u_s'), cm: ' cm', x: ' ' + t('u_x'), pct: '%' })[u] ?? '';
+const fmt = (r, v) => v == null || !isFinite(v) ? '–' : (+v).toFixed(r.d) + unit(r.unit);
+const refTxt = r => `${r.lo}–${r.hi}${unit(r.unit)}`;
+function tipText(tip, hand = S.hand) {
+  if (!tip || !tip.k) return t('allGood');
+  const L = t(hand === 'L' ? 'R' : 'L'), T = t(hand === 'L' ? 'L' : 'R');
+  const k = 't_' + tip.k, one = ['leadArm', 'head', 'hipSway', 'spine'].includes(tip.k);
+  return t(one ? k : k + (tip.low ? '_lo' : '_hi'), { L, T });
+}
 function showResult(c) {
   const { an } = c;
-  $('score').textContent = an.score ?? '–'; $('scoreLbl').textContent = '分（越接近職業參考範圍越高）';
-  $('tip').textContent = an.tip.text; $('ai').textContent = '';
+  $('score').textContent = an.score ?? '–'; $('scoreLbl').textContent = t('scoreUnit');
+  $('tip').textContent = c.rec.tipK !== undefined ? tipText({ k: c.rec.tipK, low: c.rec.tipLow }, c.rec.hand) : c.rec.tip; $('ai').textContent = '';
   $('resBtns').hidden = false; $('keysCard').hidden = false; $('metricsCard').hidden = false;
   $('btnReplay').hidden = !c.sw;
-  $('metrics').innerHTML = '<tr><th>項目</th><th>這一桿</th><th>職業參考</th></tr>' + an.rows.map(r => `<tr><td>${r.label}</td><td class="${r.s == null ? '' : r.s === 100 ? 'g' : r.s < 60 ? 'b' : ''}">${fmt(r, r.v)}</td><td>${refTxt(r)}</td></tr>`).join('');
+  $('metrics').innerHTML = `<tr><th>${t('item')}</th><th>${t('thisSwing')}</th><th>${t('proRef')}</th></tr>` + an.rows.map(r => `<tr><td>${t('m_' + r.k)}</td><td class="${r.s == null ? '' : r.s === 100 ? 'g' : r.s < 60 ? 'b' : ''}">${fmt(r, r.v)}</td><td>${refTxt(r)}</td></tr>`).join('');
   const k = $('keys'); k.innerHTML = '';
   renderKeys(c.rec.keys).forEach(([lbl, cv]) => { const fg = document.createElement('figure'); fg.append(cv); const cap = document.createElement('figcaption'); cap.textContent = lbl; fg.append(cap); k.append(fg); });
 }
-const KEYLBL = { addr: '準備', top: '頂點', impact: '擊球', finish: '收桿' };
+const KEYLBL = { addr: 1, top: 1, impact: 1, finish: 1 };
+const kl = k => t('k_' + k);
 function loadImg(src) { return new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = src; }); }
 function renderKeys(keys, ghostKeys) {
   return Object.keys(KEYLBL).map(k => {
     const c = document.createElement('canvas'); c.width = 400; c.height = 712;
     loadImg(keys[k].img).then(img => { c.width = img.width * 2; c.height = img.height * 2; const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height); if (ghostKeys) drawSkel(x, alignGhost(ghostKeys[k].lm, keys[k].lm, img.width / img.height, ghostKeys[k].asp), c.width, c.height, 'rgba(126,224,138,.9)', 3); drawSkel(x, keys[k].lm, c.width, c.height); });
-    return [KEYLBL[k], c];
+    return [kl(k), c];
   });
 }
 // 把對象的骨架平移、縮放到我的身體位置上（以髖中點與軀幹長對齊）
@@ -193,7 +203,7 @@ function replay() {
     const el = (performance.now() - start) / 1000 * SPEED; let f = fr[fr.length - 1];
     for (const x of fr) if (x.t - t0 >= el) { f = x; break; }
     fitOverlay(); const w = ov.width, h = ov.height; octx.drawImage(f.img, 0, 0, w, h); drawSkel(octx, f.lm, w, h, '#ffd23f', 3 * (devicePixelRatio || 1));
-    $('phase').textContent = '慢動作 1/4';
+    $('phase').textContent = t('slowmo');
     if (el <= fr[fr.length - 1].t - t0 && replaying) requestAnimationFrame(step); else { replaying = false; $('phase').textContent = ''; octx.clearRect(0, 0, w, h); }
   };
   if (!running) $('stage').style.aspectRatio = `${fr[0].img.width}/${fr[0].img.height}`;
@@ -205,7 +215,7 @@ $('stage').onclick = () => { if (replaying) replaying = false; };
 async function analyzeFile(file, { timeScale = 1, bar, onSwing }) {
   if (!pose) await loadPose();
   const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(file);
-  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('無法讀取影片')); });
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error(t('vidReadFail'))); });
   const dur = v.duration, stepV = Math.max(1 / 30, 1 / (60 * timeScale));
   let found = null; const d = newDetector({ quiet: true, onSwing: sw => found = sw });
   bar.hidden = false;
@@ -215,50 +225,50 @@ async function analyzeFile(file, { timeScale = 1, bar, onSwing }) {
   }
   if (!found && d.state === 'follow') { d.complete(d.buf[d.buf.length - 1]); }
   bar.hidden = true; URL.revokeObjectURL(v.src);
-  if (!found) throw new Error('沒有偵測到完整的揮桿。影片需要包含靜止的準備姿勢、看得到全身。');
+  if (!found) throw new Error(t('noSwing'));
   return onSwing(found);
 }
 $('btnUpload').onclick = () => { unlockAudio(); $('file').click(); };
 $('file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  if (running) stopLive(); status('分析影片中');
-  try { await analyzeFile(f, { bar: $('prog'), onSwing: sw => onMySwing(sw) }); status('完成'); } catch (err) { status('分析失敗'); $('tip').textContent = err.message; }
+  if (running) stopLive(); status(t('analyzing'));
+  try { await analyzeFile(f, { bar: $('prog'), onSwing: sw => onMySwing(sw) }); status(t('done')); } catch (err) { status(t('failed')); $('tip').textContent = err.message; }
 };
 
 // ---------- 職業選手比較 ----------
 $('btnPro').onclick = () => $('proFile').click();
 $('proFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const ts = +$('proSpeed').value; status('分析職業影片');
+  const ts = +$('proSpeed').value; status(t('analyzingPro'));
   try {
     await analyzeFile(f, {
       timeScale: ts, bar: $('prog2'), onSwing: sw => {
         sw.frames.forEach(x => x.img = cloneCanvas(x.img));
         const an = analyze(sw, { hand: S.hand, view: S.view, timeScale: 1 });
         const keys = packKeys(sw); for (const k in keys) keys[k].asp = sw.key[k].asp;
-        const name = f.name.replace(/\.[^.]+$/, '').slice(0, 24) || '職業選手';
+        const name = f.name.replace(/\.[^.]+$/, '').slice(0, 24) || t('proDefault');
         const pros = store.get('pros', []); pros.unshift({ id: 'p' + Date.now(), name, m: an.m, view: S.view, keys }); while (pros.length > 5) pros.pop();
         while (!store.set('pros', pros) && pros.length > 1) pros.pop();
         fillTargets(pros[0].id); renderCmp();
       }
     });
-    status('完成');
-  } catch (err) { status('分析失敗'); $('cmpBody').innerHTML = ''; const p = document.createElement('p'); p.className = 'small'; p.textContent = err.message; $('cmpBody').append(p); }
+    status(t('done'));
+  } catch (err) { status(t('failed')); $('cmpBody').innerHTML = ''; const p = document.createElement('p'); p.className = 'small'; p.textContent = err.message; $('cmpBody').append(p); }
 };
 function fillTargets(sel) {
   const pros = store.get('pros', []), best = store.get('best', null), s = $('cmpTarget'); s.innerHTML = '';
   const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; s.append(o); };
-  pros.forEach(p => add(p.id, '職業：' + p.name));
-  if (best) add('best', '我的最佳一桿（' + (best.score ?? '–') + ' 分）');
-  add('ref', '只看職業參考數值');
+  pros.forEach(p => add(p.id, t('proOpt', { n: p.name })));
+  if (best) add('best', t('bestOpt', { s: best.score ?? '–' }));
+  add('ref', t('refOnly'));
   if (sel) s.value = sel;
 }
 $('cmpTarget').onchange = () => renderCmp();
 function renderCmp() {
   const body = $('cmpBody'); body.innerHTML = '';
-  const me = current?.rec; if (!me) { body.innerHTML = '<p class="small">先揮一桿，或從「紀錄」選一桿。</p>'; return; }
-  const v = $('cmpTarget').value; let tg = null, tName = '參考';
-  if (v === 'best') { tg = store.get('best', null); tName = '我的最佳'; } else if (v && v !== 'ref') { tg = store.get('pros', []).find(p => p.id === v); tName = tg?.name || '職業'; }
+  const me = current?.rec; if (!me) { body.innerHTML = `<p class="small">${t('cmpEmpty')}</p>`; return; }
+  const v = $('cmpTarget').value; let tg = null, tName = t('ref');
+  if (v === 'best') { tg = store.get('best', null); tName = t('myBest'); } else if (v && v !== 'ref') { tg = store.get('pros', []).find(p => p.id === v); tName = tg?.name || t('pro'); }
   if (tg) {
     const grid = document.createElement('div'); grid.className = 'card';
     const mine = renderKeys(me.keys, tg.keys), theirs = renderKeys(tg.keys);
@@ -266,59 +276,60 @@ function renderCmp() {
       const h = document.createElement('h3'); h.textContent = lbl; grid.append(h);
       const row = document.createElement('div'); row.className = 'cmp'; row.append(cv, theirs[i][1]); grid.append(row);
     });
-    const p = document.createElement('p'); p.className = 'small'; p.textContent = `左：我（黃色骨架，綠色是${tName}的骨架疊上來對位）；右：${tName}`; grid.append(p);
+    const p = document.createElement('p'); p.className = 'small'; p.textContent = t('cmpCaption', { n: tName }); grid.append(p);
     body.append(grid);
   }
-  const t = document.createElement('div'); t.className = 'card';
+  const tb = document.createElement('div'); tb.className = 'card';
   const rows = REF.filter(r => !(r.face && me.view !== 'face'));
-  t.innerHTML = `<table><tr><th>項目</th><th>我</th>${tg ? '<th></th>' : ''}<th>參考</th></tr>${rows.map(r => `<tr><td>${r.label}</td><td>${fmt(r, me.m[r.k])}</td>${tg ? `<td>${fmt(r, tg.m[r.k])}</td>` : ''}<td>${refTxt(r)}</td></tr>`).join('')}</table>`;
-  if (tg) t.querySelector('tr').children[2].textContent = tName;
-  body.append(t);
+  tb.innerHTML = `<table><tr><th>${t('item')}</th><th>${t('me')}</th>${tg ? '<th></th>' : ''}<th>${t('ref')}</th></tr>${rows.map(r => `<tr><td>${t('m_' + r.k)}</td><td>${fmt(r, me.m[r.k])}</td>${tg ? `<td>${fmt(r, tg.m[r.k])}</td>` : ''}<td>${refTxt(r)}</td></tr>`).join('')}</table>`;
+  if (tg) tb.querySelector('tr').children[2].textContent = tName;
+  body.append(tb);
 }
 
 // ---------- 紀錄 ----------
 function renderHist() {
   const hist = store.get('hist', []), el = $('hist'); el.innerHTML = '';
-  if (!hist.length) { el.innerHTML = '<p class="small">還沒有紀錄。</p>'; return; }
+  if (!hist.length) { el.innerHTML = `<p class="small">${t('noHist')}</p>`; return; }
   const best = store.get('best', null);
   hist.forEach(h => {
     const it = document.createElement('div'); it.className = 'item';
     const c = renderKeys(h.keys)[1][1]; it.append(c);
     const d = document.createElement('div'); const dt = new Date(h.t);
-    d.textContent = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}　${h.score ?? '–'} 分${best?.id === h.id ? '　★最佳' : ''}\n`;
-    const s = document.createElement('div'); s.className = 'small'; s.textContent = h.tip; d.append(s); it.append(d);
-    const b = document.createElement('button'); b.textContent = '查看'; b.onclick = () => { current = { rec: h, an: reAnalyze(h) }; showResult(current); go('live'); }; it.append(b);
+    d.textContent = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}　${h.score ?? '–'} ${t('pts')}${best?.id === h.id ? '　' + t('bestTag') : ''}\n`;
+    const s = document.createElement('div'); s.className = 'small'; s.textContent = h.tipK !== undefined ? tipText({ k: h.tipK, low: h.tipLow }, h.hand) : h.tip; d.append(s); it.append(d);
+    const b = document.createElement('button'); b.textContent = t('view'); b.onclick = () => { current = { rec: h, an: reAnalyze(h) }; showResult(current); go('live'); }; it.append(b);
     el.append(it);
   });
 }
-function reAnalyze(h) { const rows = REF.filter(r => !(r.face && h.view !== 'face')).map(r => ({ ...r, v: h.m[r.k], s: null })); return { rows, score: h.score, tip: { text: h.tip } }; }
+function reAnalyze(h) { const rows = REF.filter(r => !(r.face && h.view !== 'face')).map(r => ({ ...r, v: h.m[r.k], s: null })); return { rows, score: h.score, tip: { k: h.tipK, low: h.tipLow } }; }
 
 // ---------- AI 教練 ----------
 async function aiCoach(c) {
   const key = store.get('apiKey', ''); if (!key) return;
-  $('ai').textContent = 'AI 教練分析中…';
+  $('ai').textContent = t('aiWorking');
   try {
     const { default: Anthropic } = await import('./vendor/anthropic.mjs');
     const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
     const pros = store.get('pros', []); const pro = pros.find(p => p.view === c.rec.view);
     const content = [];
     const img = (k, src) => { content.push({ type: 'text', text: k }); content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: src.split(',')[1] } }); };
-    for (const k in KEYLBL) img('我的 ' + KEYLBL[k], c.rec.keys[k].img);
-    if (pro) for (const k in KEYLBL) img('職業選手 ' + KEYLBL[k], pro.keys[k].img);
-    content.push({ type: 'text', text: `拍攝角度：${c.rec.view === 'face' ? '正面' : '側面'}，${c.rec.hand === 'L' ? '左打' : '右打'}。\n這一桿的量測數據（手機單鏡頭估算）：${JSON.stringify(c.an.rows.map(r => ({ 項目: r.label, 數值: r.v == null ? null : +(+r.v).toFixed(2), 單位: r.unit, 參考: [r.lo, r.hi] })))}${pro ? '\n職業選手數據：' + JSON.stringify(pro.m) : ''}\n請給我這一桿的教練回饋。` });
+    for (const k in KEYLBL) img(t('aiMine', { k: kl(k) }), c.rec.keys[k].img);
+    if (pro) for (const k in KEYLBL) img(t('aiPro', { k: kl(k) }), pro.keys[k].img);
+    const data = JSON.stringify(c.an.rows.map(r => ({ metric: t('m_' + r.k), value: r.v == null ? null : +(+r.v).toFixed(2), unit: r.unit, range: [r.lo, r.hi] })));
+    content.push({ type: 'text', text: t('aiCtx', { v: t(c.rec.view === 'face' ? 'face' : 'dtl'), h: t(c.rec.hand === 'L' ? 'left' : 'right'), d: data }) + (pro ? t('aiProData', { d: JSON.stringify(pro.m) }) : '') + t('aiAsk') });
     const r = await client.beta.messages.create({
       model: 'claude-opus-5-5', max_tokens: 2000,
       betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
       output_config: { effort: 'low' },
-      system: '你是在練習場旁邊的高爾夫教練，用繁體中文回答。根據關鍵影格與數據，先用一句話說出這一桿最重要的一個修正（適合直接念出來，30 字內），再換行給一個下一桿就能做的簡單練習。不要列清單、不要客套。數據是手機估算，有誤差，以畫面為主。',
+      system: t('aiSystem'),
       messages: [{ role: 'user', content }],
     });
-    if (r.stop_reason === 'refusal') { $('ai').textContent = 'AI 教練這次沒有回覆。'; return; }
+    if (r.stop_reason === 'refusal') { $('ai').textContent = t('aiNone'); return; }
     const text = r.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
-    $('ai').textContent = 'AI 教練：' + text; say(text.split('\n')[0]);
-    if (current === c) { c.rec.ai = text; const hist = store.get('hist', []); const h = hist.find(x => x.id === c.rec.id); if (h) { h.tip = h.tip + '｜AI：' + text.split('\n')[0]; store.set('hist', hist); } }
+    $('ai').textContent = t('aiPrefix') + text; say(text.split('\n')[0]);
+    if (current === c) { c.rec.ai = text; const hist = store.get('hist', []); const h = hist.find(x => x.id === c.rec.id); if (h) { h.ai = text.split('\n')[0]; store.set('hist', hist); } }
   } catch (e) {
-    $('ai').textContent = 'AI 教練連線失敗：' + (e.status === 401 ? 'API key 不正確' : e.status === 429 ? '請求太頻繁，稍後再試' : (e.message || e));
+    $('ai').textContent = t('aiFail', { e: e.status === 401 ? t('aiBadKey') : e.status === 429 ? t('aiRate') : (e.message || e) });
   }
 }
 
@@ -333,17 +344,24 @@ function go(v) {
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.v));
 document.querySelectorAll('.seg').forEach(seg => {
   const k = seg.dataset.k, paint = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S[k]));
-  seg.querySelectorAll('button').forEach(b => b.onclick = () => { S[k] = b.dataset.v; saveS(); paint(); if (k === 'model' && pose) { pose.close(); pose = null; if (running) { stopLive(); } loadPose(); } });
+  seg.querySelectorAll('button').forEach(b => b.onclick = () => { S[k] = b.dataset.v; saveS(); paint(); if (k === 'lang') applyLang(); if (k === 'model' && pose) { pose.close(); pose = null; if (running) { stopLive(); } loadPose(); } });
   paint();
 });
 $('apiKey').value = store.get('apiKey', '');
 $('apiKey').onchange = () => store.set('apiKey', $('apiKey').value.trim());
 $('btnStart').onclick = startLive;
-const camLbl = () => $('btnCam').textContent = S.cam === 'user' ? '鏡頭：前' : '鏡頭：後';
+const camLbl = () => $('btnCam').textContent = S.cam === 'user' ? t('camFront') : t('camBack');
 camLbl();
 $('btnCam').onclick = async () => { S.cam = S.cam === 'user' ? 'environment' : 'user'; saveS(); camLbl(); if (running) { stopLive(); await startLive(); } };
 $('btnReplay').onclick = replay;
-$('btnBest').onclick = () => { if (current?.rec) { store.set('best', current.rec); flash('已設為我的最佳一桿'); } };
+$('btnBest').onclick = () => { if (current?.rec) { store.set('best', current.rec); flash(t('bestSaved')); } };
 $('btnCmp').onclick = () => go('cmp');
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && running) { try { wake = await navigator.wakeLock?.request('screen'); } catch {} } });
-loadPose().catch(e => { status('模型載入失敗'); $('stageMsg').textContent = '模型載入失敗：' + (e.message || e); });
+function applyLang() {
+  setLang(S.lang); applyStatic(); camLbl(); pickVoice();
+  $('btnStart').textContent = running ? t('stop') : t('start');
+  if (pose) status(running ? t('detecting') : t('ready'), running);
+  if (current) showResult(current);
+}
+applyStatic();
+loadPose().catch(e => { status(t('modelFail')); $('stageMsg').textContent = t('modelFail') + ': ' + (e.message || e); });
