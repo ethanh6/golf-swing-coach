@@ -24,6 +24,7 @@ header h1{font-size:19px;margin:0;font-weight:700;flex:1}
 .view{display:none;padding:0 12px}.view.on{display:block}
 .stage{position:relative;margin:0 auto;background:#06150f;border-radius:14px;overflow:hidden;max-height:62vh;aspect-ratio:9/16;max-width:100%}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.stage.mirror video,.stage.mirror canvas{transform:scaleX(-1)}
 .stage .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute);font-size:16px}
 .phase{position:absolute;left:10px;top:10px;font-size:22px;font-weight:800;text-shadow:0 2px 8px #000a}
 .flash{position:absolute;left:0;right:0;bottom:0;padding:14px;font-size:20px;font-weight:700;background:linear-gradient(transparent,#000c);display:none}
@@ -74,10 +75,11 @@ nav button.on{color:var(--acc)}
         <canvas id="overlay"></canvas>
         <div class="phase" id="phase"></div>
         <div class="flash" id="flash"></div>
-        <div class="msg" id="stageMsg">手機用腳架架好，正面對著自己（看得到頭到腳），<br>按「開始」後擺好準備姿勢就會自動偵測每一桿。</div>
+        <div class="msg" id="stageMsg">手機用腳架架好，正面對著自己（看得到頭到腳），想看螢幕就點「後鏡頭」切成前鏡頭，<br>按「開始」後擺好準備姿勢就會自動偵測每一桿。</div>
       </div>
       <div class="row">
         <button class="primary" id="btnStart">開始即時教練</button>
+        <button id="btnCam" aria-label="切換前後鏡頭">後鏡頭</button>
         <button id="btnUpload">上傳影片</button>
         <input type="file" id="file" accept="video/*" hidden>
       </div>

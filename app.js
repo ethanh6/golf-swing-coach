@@ -6,7 +6,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('golf.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('golf.' + k, JSON.stringify(v)); return true; } catch { return false; } },
 };
-const S = Object.assign({ hand: 'R', view: 'face', model: 'lite', voice: '1' }, store.get('settings', {}));
+const S = Object.assign({ hand: 'R', view: 'face', model: 'lite', voice: '1', cam: 'environment' }, store.get('settings', {}));
 const saveS = () => store.set('settings', S);
 
 // ---------- 姿勢模型 ----------
@@ -107,9 +107,10 @@ async function startLive() {
   if (running) return stopLive();
   try {
     if (!pose) await loadPose();
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: S.cam }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
   } catch (e) { status('無法開啟鏡頭'); $('stageMsg').textContent = '無法開啟鏡頭：' + (e.message || e) + '。請確認是用 https 網址開啟，並允許相機權限。'; return; }
   video.srcObject = stream; await video.play();
+  $('stage').classList.toggle('mirror', S.cam === 'user');
   $('stage').style.aspectRatio = `${video.videoWidth}/${video.videoHeight}`;
   $('stageMsg').style.display = 'none'; running = true; det = newDetector(); addrSaid = '';
   $('btnStart').textContent = '停止'; status('偵測中', true);
@@ -187,7 +188,7 @@ function alignGhost(g, me, aspMe = 1, aspG = aspMe) {
 function replay() {
   if (!current?.sw) return;
   const fr = current.sw.frames.filter(f => f.lm), t0 = fr[0].t, start = performance.now(), SPEED = 0.25;
-  replaying = true; $('stageMsg').style.display = 'none';
+  replaying = true; $('stageMsg').style.display = 'none'; if (!running) $('stage').classList.remove('mirror');
   const step = () => {
     const el = (performance.now() - start) / 1000 * SPEED; let f = fr[fr.length - 1];
     for (const x of fr) if (x.t - t0 >= el) { f = x; break; }
@@ -338,6 +339,9 @@ document.querySelectorAll('.seg').forEach(seg => {
 $('apiKey').value = store.get('apiKey', '');
 $('apiKey').onchange = () => store.set('apiKey', $('apiKey').value.trim());
 $('btnStart').onclick = startLive;
+const camLbl = () => $('btnCam').textContent = S.cam === 'user' ? '前鏡頭' : '後鏡頭';
+camLbl();
+$('btnCam').onclick = async () => { S.cam = S.cam === 'user' ? 'environment' : 'user'; saveS(); camLbl(); if (running) { stopLive(); await startLive(); } };
 $('btnReplay').onclick = replay;
 $('btnBest').onclick = () => { if (current?.rec) { store.set('best', current.rec); flash('已設為我的最佳一桿'); } };
 $('btnCmp').onclick = () => go('cmp');
