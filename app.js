@@ -1,5 +1,5 @@
 import { PoseLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
-import { SwingDetector, analyze, addressCheck, REF } from './analysis.js';
+import { SwingDetector, analyze, addressCheck, REF } from './analysis.js?v=3';
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -339,7 +339,7 @@ document.querySelectorAll('.seg').forEach(seg => {
 $('apiKey').value = store.get('apiKey', '');
 $('apiKey').onchange = () => store.set('apiKey', $('apiKey').value.trim());
 $('btnStart').onclick = startLive;
-const camLbl = () => $('btnCam').textContent = S.cam === 'user' ? '前鏡頭' : '後鏡頭';
+const camLbl = () => $('btnCam').textContent = S.cam === 'user' ? '鏡頭：前' : '鏡頭：後';
 camLbl();
 $('btnCam').onclick = async () => { S.cam = S.cam === 'user' ? 'environment' : 'user'; saveS(); camLbl(); if (running) { stopLive(); await startLive(); } };
 $('btnReplay').onclick = replay;

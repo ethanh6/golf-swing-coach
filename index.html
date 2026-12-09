@@ -75,11 +75,11 @@ nav button.on{color:var(--acc)}
         <canvas id="overlay"></canvas>
         <div class="phase" id="phase"></div>
         <div class="flash" id="flash"></div>
-        <div class="msg" id="stageMsg">手機用腳架架好，正面對著自己（看得到頭到腳），想看螢幕就點「後鏡頭」切成前鏡頭，<br>按「開始」後擺好準備姿勢就會自動偵測每一桿。</div>
+        <div class="msg" id="stageMsg">手機用腳架架好，正面對著自己（看得到頭到腳），想看螢幕就點「鏡頭」切成前鏡頭，<br>按「開始」後擺好準備姿勢就會自動偵測每一桿。</div>
       </div>
       <div class="row">
         <button class="primary" id="btnStart">開始即時教練</button>
-        <button id="btnCam" aria-label="切換前後鏡頭">後鏡頭</button>
+        <button id="btnCam" aria-label="切換前後鏡頭">鏡頭：後</button>
         <button id="btnUpload">上傳影片</button>
         <input type="file" id="file" accept="video/*" hidden>
       </div>
@@ -126,6 +126,6 @@ nav button.on{color:var(--acc)}
 </section>
 
 <nav id="nav"><button data-v="live" class="on">即時</button><button data-v="cmp">比較</button><button data-v="hist">紀錄</button><button data-v="set">設定</button></nav>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>
