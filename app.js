@@ -1,6 +1,6 @@
 import { PoseLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
-import { SwingDetector, analyze, addressCheck, REF } from './analysis.js?v=4';
-import { t, setLang, getLang, applyStatic } from './i18n.js?v=4';
+import { SwingDetector, analyze, addressCheck, REF, scoreOf } from './analysis.js?v=5';
+import { t, setLang, getLang, applyStatic } from './i18n.js?v=5';
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -151,8 +151,9 @@ function onMySwing(sw, opt = {}) {
   const an = analyze(sw, { hand: S.hand, view: S.view, timeScale: 1 });
   const rec = { id: Date.now(), t: Date.now(), score: an.score, m: an.m, tipK: an.tip.k, tipLow: an.tip.low, tip: tipText(an.tip, S.hand), view: S.view, hand: S.hand, keys: packKeys(sw) };
   current = { sw, an, rec };
-  const hist = store.get('hist', []); hist.unshift(rec); while (hist.length > 30) hist.pop();
-  while (!store.set('hist', hist) && hist.length > 1) hist.pop();
+  const hist = store.get('hist', []); hist.unshift(rec); while (hist.length > 400) hist.pop();
+  hist.forEach((h, i) => { if (i >= 30) delete h.keys; }); // 只保留最近 30 桿的畫面，數據全部保留
+  while (!store.set('hist', hist) && hist.length > 1) { const o = hist.findLast(h => h.keys); if (o && hist.indexOf(o) > 0) delete o.keys; else hist.pop(); }
   showResult(current);
   const sc = an.score != null ? t('scoreSay', { s: an.score }) + ' ' : '', tx = tipText(an.tip, S.hand);
   say(sc + tx); flash(tx, 4000);
@@ -170,11 +171,12 @@ function tipText(tip, hand = S.hand) {
 function showResult(c) {
   const { an } = c;
   $('score').textContent = an.score ?? '–'; $('scoreLbl').textContent = t('scoreUnit');
+  const tk = c.rec.tipK; $('drill').textContent = tk ? t('repDrill') + (getLang() === 'en' ? ': ' : '：') + t('d_' + tk) : '';
   $('tip').textContent = c.rec.tipK !== undefined ? tipText({ k: c.rec.tipK, low: c.rec.tipLow }, c.rec.hand) : c.rec.tip; $('ai').textContent = '';
   $('resBtns').hidden = false; $('keysCard').hidden = false; $('metricsCard').hidden = false;
   $('btnReplay').hidden = !c.sw;
   $('metrics').innerHTML = `<tr><th>${t('item')}</th><th>${t('thisSwing')}</th><th>${t('proRef')}</th></tr>` + an.rows.map(r => `<tr><td>${t('m_' + r.k)}</td><td class="${r.s == null ? '' : r.s === 100 ? 'g' : r.s < 60 ? 'b' : ''}">${fmt(r, r.v)}</td><td>${refTxt(r)}</td></tr>`).join('');
-  const k = $('keys'); k.innerHTML = '';
+  const k = $('keys'); k.innerHTML = ''; $('keysCard').hidden = !c.rec.keys; if (!c.rec.keys) return;
   renderKeys(c.rec.keys).forEach(([lbl, cv]) => { const fg = document.createElement('figure'); fg.append(cv); const cap = document.createElement('figcaption'); cap.textContent = lbl; fg.append(cap); k.append(fg); });
 }
 const KEYLBL = { addr: 1, top: 1, impact: 1, finish: 1 };
@@ -293,7 +295,7 @@ function renderHist() {
   const best = store.get('best', null);
   hist.forEach(h => {
     const it = document.createElement('div'); it.className = 'item';
-    const c = renderKeys(h.keys)[1][1]; it.append(c);
+    if (h.keys) it.append(renderKeys(h.keys)[1][1]);
     const d = document.createElement('div'); const dt = new Date(h.t);
     d.textContent = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}　${h.score ?? '–'} ${t('pts')}${best?.id === h.id ? '　' + t('bestTag') : ''}\n`;
     const s = document.createElement('div'); s.className = 'small'; s.textContent = h.tipK !== undefined ? tipText({ k: h.tipK, low: h.tipLow }, h.hand) : h.tip; d.append(s); it.append(d);
@@ -302,6 +304,67 @@ function renderHist() {
   });
 }
 function reAnalyze(h) { const rows = REF.filter(r => !(r.face && h.view !== 'face')).map(r => ({ ...r, v: h.m[r.k], s: null })); return { rows, score: h.score, tip: { k: h.tipK, low: h.tipLow } }; }
+
+// ---------- 揮桿評估報告與進步追蹤 ----------
+const dayKey = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+function dayStats(recs) {
+  const view = recs.filter(r => r.view === 'face').length >= recs.length / 2 ? 'face' : 'dtl';
+  const rows = REF.filter(r => !(r.face && view !== 'face')).map(r => {
+    const vals = recs.map(h => h.m?.[r.k]).filter(v => v != null && isFinite(v)); const v = avg(vals);
+    return { ...r, v, n: vals.length, s: scoreOf(r, v) };
+  });
+  const sc = recs.map(h => h.score).filter(v => v != null);
+  const pri = []; const seen = new Set();
+  for (const r of rows.filter(r => r.s != null && r.s < 100).sort((a, b) => a.s - b.s)) {
+    const g = ['tempo', 'backT', 'downT'].includes(r.k) ? 'tempo' : r.k; if (seen.has(g)) continue; seen.add(g); pri.push(r); if (pri.length === 2) break;
+  }
+  return { view, rows, score: sc.length ? Math.round(avg(sc)) : null, pri };
+}
+function spark(points, ref) { // points: [{x: label, v}] ; ref: {lo, hi} 或 null
+  const W = 320, H = 90, P = 8, vs = points.map(p => p.v).concat(ref ? [ref.lo, ref.hi] : []);
+  let lo = Math.min(...vs), hi = Math.max(...vs); if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+  const X = i => P + (W - 2 * P) * (points.length === 1 ? 0.5 : i / (points.length - 1)), Y = v => H - P - (H - 2 * P) * (v - lo) / (hi - lo);
+  const band = ref ? `<rect x="0" y="${Y(ref.hi).toFixed(1)}" width="${W}" height="${Math.max(1, Y(ref.lo) - Y(ref.hi)).toFixed(1)}" fill="rgba(126,224,138,.18)"/>` : '';
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
+  const dots = points.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="3.5" fill="#ffd23f"/>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img">${band}<path d="${path}" fill="none" stroke="#ffd23f" stroke-width="2.5"/>${dots}</svg>`;
+}
+const COL = () => getLang() === 'en' ? ': ' : '：';
+const esc = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function renderReport() {
+  const hist = store.get('hist', []), body = $('repBody'), sel = $('repDay');
+  if (!hist.length) { sel.hidden = true; body.innerHTML = `<p class="small">${t('repNoData')}</p>`; return; }
+  const days = [...new Set(hist.map(h => dayKey(h.t)))].sort().reverse();
+  const cur = days.includes(sel.value) ? sel.value : days[0];
+  sel.hidden = false; sel.innerHTML = days.map(d => `<option value="${d}">${d} (${hist.filter(h => dayKey(h.t) === d).length})</option>`).join(''); sel.value = cur;
+  const recs = hist.filter(h => dayKey(h.t) === cur), st = dayStats(recs);
+  let html = `<div class="card"><div class="score"><b>${st.score ?? '–'}</b><span class="small">${esc(t('repSwings', { n: recs.length, s: st.score ?? '–' }))}</span></div></div>`;
+  if (!st.pri.length) html += `<div class="card"><p class="tip">${esc(t('repAllGood'))}</p></div>`;
+  st.pri.forEach((r, i) => {
+    const low = r.v < r.lo, tipK = ['leadArm', 'head', 'hipSway', 'spine'].includes(r.k) ? 't_' + r.k : 't_' + r.k + (low ? '_lo' : '_hi');
+    const L = t(S.hand === 'L' ? 'R' : 'L'), T = t(S.hand === 'L' ? 'L' : 'R');
+    html += `<div class="card"><div class="small">${esc(t('repPri', { n: i + 1 }))}</div><p class="tip">${esc(t('m_' + r.k))}${COL()}${esc(fmt(r, r.v))} (${esc(t('repVs'))} ${esc(refTxt(r))})</p><p>${esc(t(tipK, { L, T }))}</p><p class="small"><b>${esc(t('repDrill'))}${COL()}</b>${esc(t('d_' + r.k))}</p></div>`;
+  });
+  if (st.pri.length) html += `<div class="card"><div class="small">${esc(t('repPlan'))}</div><p>${esc(t('repPlanTxt'))}</p></div>`;
+  html += `<div class="card"><table><tr><th>${esc(t('item'))}</th><th>${esc(t('repAvg'))}</th><th>${esc(t('repVs'))}</th></tr>${st.rows.map(r => `<tr><td>${esc(t('m_' + r.k))}</td><td class="${r.s == null ? '' : r.s === 100 ? 'g' : r.s < 60 ? 'b' : ''}">${esc(fmt(r, r.v))}</td><td>${esc(refTxt(r))}</td></tr>`).join('')}</table><p class="small">${esc(t('srcNote'))}</p></div>`;
+  // 趨勢：最近 10 個練習日
+  const td = days.slice(0, 10).reverse();
+  html += `<div class="card"><div class="small">${esc(t('repTrend'))}</div>`;
+  if (td.length < 2) html += `<p class="small">${esc(t('repNeed2'))}</p>`;
+  else {
+    const per = td.map(d => dayStats(hist.filter(h => dayKey(h.t) === d)));
+    const sp = per.map((p, i) => ({ x: td[i], v: p.score })).filter(p => p.v != null);
+    html += `<p>${esc(t('repTrendScore'))}</p>${spark(sp, null)}`;
+    for (const r of st.pri) {
+      const pts = per.map((p, i) => ({ x: td[i], v: p.rows.find(x => x.k === r.k)?.v })).filter(p => p.v != null && isFinite(p.v));
+      if (pts.length >= 2) html += `<p>${esc(t('m_' + r.k))}</p>${spark(pts, r)}`;
+    }
+    html += `<p class="small">${esc(td[0])} → ${esc(td[td.length - 1])}</p>`;
+  }
+  body.innerHTML = html + '</div>';
+}
+$('repDay').onchange = renderReport;
 
 // ---------- AI 教練 ----------
 async function aiCoach(c) {
@@ -340,6 +403,7 @@ function go(v) {
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'cmp') { fillTargets($('cmpTarget').value); renderCmp(); }
   if (v === 'hist') renderHist();
+  if (v === 'rep') renderReport();
 }
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.v));
 document.querySelectorAll('.seg').forEach(seg => {

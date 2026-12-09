@@ -105,6 +105,8 @@ function angle3(f, i, j, k) {
   const d = u[0] * v[0] + u[1] * v[1] + u[2] * v[2], n = Math.hypot(...u) * Math.hypot(...v);
   return n ? deg(Math.acos(Math.max(-1, Math.min(1, d / n)))) : null;
 }
+// 肩線（或髖線）與水平面的夾角；正值＝前導側較高
+function elev(f, lead, trail) { const a = W(f, lead), b = W(f, trail); if (!a || !b) return null; const v = { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; return deg(Math.asin(Math.max(-1, Math.min(1, -v.y / Math.hypot(v.x, v.y, v.z))))); }
 function spineTilt(f) {
   const s = W(f, 11), s2 = W(f, 12), h = W(f, 23), h2 = W(f, 24); if (!s || !s2 || !h || !h2) return null;
   const v = { x: (s.x + s2.x - h.x - h2.x) / 2, y: (s.y + s2.y - h.y - h2.y) / 2, z: (s.z + s2.z - h.z - h2.z) / 2 };
@@ -116,13 +118,18 @@ export const REF = [
   { k: 'tempo', unit: 'ratio', lo: 2.7, hi: 3.3, tol: 0.8, d: 1 },
   { k: 'backT', unit: 's', lo: 0.7, hi: 1.0, tol: 0.3, d: 2 },
   { k: 'downT', unit: 's', lo: 0.22, hi: 0.32, tol: 0.12, d: 2 },
-  { k: 'shTurn', unit: 'deg', lo: 85, hi: 105, tol: 25, d: 0 },
+  { k: 'shTurn', unit: 'deg', lo: 85, hi: 105, tol: 25, d: 0, src: 1 },
   { k: 'hipTurn', unit: 'deg', lo: 35, hi: 55, tol: 20, d: 0 },
   { k: 'xf', unit: 'deg', lo: 40, hi: 60, tol: 20, d: 0 },
   { k: 'leadArm', unit: 'deg', lo: 160, hi: 180, tol: 25, d: 0 },
   { k: 'head', unit: 'cm', lo: 0, hi: 6, tol: 8, d: 0 },
   { k: 'hipSway', unit: 'cm', lo: 0, hi: 6, tol: 8, d: 0, face: 1 },
   { k: 'spine', unit: 'deg', lo: 0, hi: 6, tol: 10, d: 0 },
+  { k: 'shTiltTop', unit: 'deg', lo: 30, hi: 42, tol: 15, d: 0, src: 1 },
+  { k: 'hipOpenImp', unit: 'deg', lo: 30, hi: 45, tol: 20, d: 0, src: 1 },
+  { k: 'shTiltImp', unit: 'deg', lo: 32, hi: 46, tol: 15, d: 0, src: 1 },
+  { k: 'hipSwayImp', unit: 'cm', lo: 2, hi: 8, tol: 8, d: 0, face: 1, src: 1 },
+  { k: 'backBend', unit: 'deg', lo: 24, hi: 40, tol: 18, d: 0, face: 1, src: 1 },
   { k: 'stance', unit: 'x', lo: 0.9, hi: 1.35, tol: 0.4, d: 2, face: 1 },
   { k: 'shift', unit: 'pct', lo: 60, hi: 130, tol: 50, d: 0, face: 1 },
 ];
@@ -147,6 +154,13 @@ export function analyze(sw, opt = {}) {
   if (m.shTurn != null && m.hipTurn != null) m.xf = m.shTurn - m.hipTurn;
   m.leadArm = angle3(key.top, I.leadSh, I.leadEl, I.leadWr);
   const ai = frames.indexOf(A), ii = frames.indexOf(key.impact), ti = frames.indexOf(key.top);
+  // 開／關方向：上桿時肩膀轉的方向定為「關」
+  const yis = lineYaw(key.impact, I.leadSh, I.trailSh), yih = lineYaw(key.impact, I.leadHip, I.trailHip);
+  const closed = (y0s != null && yts != null) ? Math.sign(wrap(yts - y0s)) || 1 : 1;
+  if (y0h != null && yih != null) m.hipOpenImp = -closed * wrap(yih - y0h);
+  const et = elev(key.top, I.leadSh, I.trailSh), ei = elev(key.impact, I.leadSh, I.trailSh);
+  if (et != null) m.shTiltTop = -et; // 頂點：前導肩向下為正
+  if (ei != null) m.shTiltImp = ei;  // 擊球：前導肩向上為正
   let hd = 0; for (let i = ai; i <= ii; i++) if (frames[i].F.ok) hd = Math.max(hd, dist(frames[i].F.head, A.F.head));
   m.head = cm(hd);
   const s0 = spineTilt(A), s1 = spineTilt(key.impact); if (s0 != null && s1 != null) m.spine = Math.abs(s1 - s0);
@@ -157,6 +171,9 @@ export function analyze(sw, opt = {}) {
     m.hipSway = cm(Math.max(0, sway));
     const asp = A.asp || 1, an = Math.abs(A.lm[I.leadAn].x - A.lm[I.trailAn].x) * asp;
     m.stance = A.F.shW ? an / A.F.shW : null;
+    m.hipSwayImp = cm((key.impact.F.hip.x - A.F.hip.x) * dir);
+    const fv = { x: key.finish.F.sh.x - key.finish.F.hip.x, y: key.finish.F.sh.y - key.finish.F.hip.y };
+    m.backBend = deg(Math.atan2(-dir * fv.x, -fv.y));
     if (an > 0) m.shift = (key.finish.F.hip.x - A.F.hip.x) * dir / (an / 2) * 100;
   }
   const rows = REF.filter(r => !(r.face && view !== 'face')).map(r => ({ ...r, v: m[r.k], s: scoreOf(r, m[r.k]) }));

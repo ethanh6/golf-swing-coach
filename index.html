@@ -58,7 +58,7 @@ label{display:block;margin:12px 0 4px;color:var(--mute);font-size:14px}
 .hist .item div{flex:1;font-size:14px}
 .small{font-size:13px;color:var(--mute)}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0a2018;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;border:0;border-radius:0;background:none;min-height:58px;font-size:15px;color:var(--mute)}
+nav button{flex:1;border:0;border-radius:0;background:none;min-height:58px;font-size:14px;color:var(--mute);padding:6px 2px}
 nav button.on{color:var(--acc)}
 .prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--acc)}
 @media(min-width:900px){.wrap{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:16px;align-items:start}}
@@ -89,11 +89,12 @@ nav button.on{color:var(--acc)}
       <div class="card" id="result">
         <div class="score"><b id="score">–</b><span class="small" id="scoreLbl" data-i="scoreHint"></span></div>
         <p class="tip" id="tip"></p>
+        <p class="small" id="drill"></p>
         <div class="ai" id="ai"></div>
         <div class="row" id="resBtns" hidden><button id="btnReplay" data-i="replay"></button><button id="btnBest" data-i="setBest"></button><button id="btnCmp" data-i="comparePro"></button></div>
       </div>
       <div class="card" id="keysCard" hidden><div class="keys" id="keys"></div></div>
-      <div class="card" id="metricsCard" hidden><table id="metrics"></table><p class="small" data-i="refNote"></p></div>
+      <div class="card" id="metricsCard" hidden><table id="metrics"></table><p class="small" data-i="refNote"></p><p class="small" data-i="srcNote"></p></div>
     </div>
   </div>
 </section>
@@ -111,6 +112,11 @@ nav button.on{color:var(--acc)}
   <div id="cmpBody"><p class="small" data-i="cmpEmpty"></p></div>
 </section>
 
+<section class="view" id="v-rep">
+  <div class="card"><label for="repDay" data-i="repDay"></label><select id="repDay"></select></div>
+  <div id="repBody"></div>
+</section>
+
 <section class="view" id="v-hist"><div class="card"><div class="hist" id="hist"></div></div></section>
 
 <section class="view" id="v-set">
@@ -126,7 +132,7 @@ nav button.on{color:var(--acc)}
   </div>
 </section>
 
-<nav id="nav"><button data-v="live" class="on" data-i="navLive"></button><button data-v="cmp" data-i="navCmp"></button><button data-v="hist" data-i="navHist"></button><button data-v="set" data-i="navSet"></button></nav>
-<script type="module" src="app.js?v=4"></script>
+<nav id="nav"><button data-v="live" class="on" data-i="navLive"></button><button data-v="rep" data-i="navRep"></button><button data-v="cmp" data-i="navCmp"></button><button data-v="hist" data-i="navHist"></button><button data-v="set" data-i="navSet"></button></nav>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>
