@@ -1,6 +1,6 @@
 import { PoseLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
-import { SwingDetector, analyze, addressCheck, REF, scoreOf } from './analysis.js?v=5';
-import { t, setLang, getLang, applyStatic } from './i18n.js?v=5';
+import { SwingDetector, analyze, addressCheck, REF, scoreOf } from './analysis.js?v=7';
+import { t, setLang, getLang, applyStatic } from './i18n.js?v=7';
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -9,6 +9,7 @@ const store = {
 };
 const S = Object.assign({ hand: 'R', view: 'face', model: 'lite', voice: '1', cam: 'environment', lang: /^zh/i.test(navigator.language || '') ? 'zh' : 'en' }, store.get('settings', {}));
 setLang(S.lang);
+let current = null; // {sw, an, rec}
 const saveS = () => store.set('settings', S);
 
 // ---------- 姿勢模型 ----------
@@ -49,19 +50,41 @@ function frameCanvas(img, lm, ghost) {
   drawSkel(x, lm, c.width, c.height, '#ffd23f', 3); return c;
 }
 const video = $('video'), ov = $('overlay'), octx = ov.getContext('2d');
+function setAR(a) { $('stage').style.setProperty('--ar', a); }
 function fitOverlay() { const r = ov.getBoundingClientRect(), d = devicePixelRatio || 1; if (ov.width !== Math.round(r.width * d)) { ov.width = Math.round(r.width * d); ov.height = Math.round(r.height * d); } }
+// 分析畫面：分段上色骨架、編號關節、頭部與髖部基準線
+const SEGS = { torso: '#ffa62b', leg: '#b6f24a', arm: '#f3f7f2' };
+function sideIx() { const l = S.hand === 'L' ? 1 : 0; return { lEl: [13, 14][l], lSh: [11, 12][l], lWr: [15, 16][l], lHip: [23, 24][l], tHip: [24, 23][l], lKn: [25, 26][l], tKn: [26, 25][l], lAn: [27, 28][l], tAn: [28, 27][l], tSh: [12, 11][l] }; }
+function drawAnalyzer(ctx, lm, w, h, ref, trail) {
+  if (!lm) return;
+  const d = devicePixelRatio || 1, P = i => ({ x: lm[i].x * w, y: lm[i].y * h }), M = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const line = (a, b, c, lw) => { ctx.strokeStyle = c; ctx.lineWidth = lw * d; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
+  if (ref) { // 準備姿勢時的頭部、髖部垂直基準線
+    ctx.setLineDash([2 * d, 6 * d]); ctx.font = `${13 * d}px "Barlow Condensed",sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.85)';
+    const hx = ref[0].x * w; line({ x: hx, y: 0 }, { x: hx, y: h }, 'rgba(255,255,255,.75)', 2); ctx.fillText(t('refHead'), hx + 4 * d, 56 * d);
+    if (S.view === 'face') { const px = (ref[23].x + ref[24].x) / 2 * w; line({ x: px, y: 0 }, { x: px, y: h }, 'rgba(63,208,255,.7)', 2); ctx.fillText(t('refHip'), px + 4 * d, 72 * d); }
+    ctx.setLineDash([]);
+  }
+  if (trail && trail.length > 1) { ctx.strokeStyle = 'rgba(255,122,89,.9)'; ctx.lineWidth = 4 * d; ctx.beginPath(); trail.forEach((p, i) => i ? ctx.lineTo(p.x * w, p.y * h) : ctx.moveTo(p.x * w, p.y * h)); ctx.stroke(); }
+  const v = i => (lm[i].visibility ?? 1) > 0.3;
+  for (const [a, b] of [[23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [23, 24]]) if (v(a) && v(b)) line(P(a), P(b), SEGS.leg, 4);
+  for (const [a, b] of [[11, 13], [13, 15], [12, 14], [14, 16]]) if (v(a) && v(b)) line(P(a), P(b), SEGS.arm, 3);
+  const sh = M(P(11), P(12)), hp = M(P(23), P(24));
+  line(P(11), P(12), SEGS.torso, 4); line(sh, hp, SEGS.torso, 5); line(P(0), sh, SEGS.torso, 3);
+  ctx.fillStyle = '#fff'; for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) if (v(i)) { ctx.beginPath(); ctx.arc(P(i).x, P(i).y, 3.5 * d, 0, 7); ctx.fill(); }
+  const I = sideIx(), marks = [P(I.lEl), M(sh, hp), P(I.lKn), P(I.tKn)];
+  marks.forEach((p, i) => { // 編號標記，往外側偏移一點並畫短線
+    const q = { x: p.x + 26 * d, y: p.y }; line(p, q, 'rgba(255,255,255,.8)', 1.5);
+    ctx.fillStyle = '#ffc23d'; ctx.beginPath(); ctx.arc(q.x, q.y, 11 * d, 0, 7); ctx.fill(); ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 1.5 * d; ctx.stroke();
+    ctx.fillStyle = '#1a1a1a'; ctx.font = `800 ${14 * d}px "Barlow Condensed",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), q.x, q.y + 1); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  });
+}
+function handTrail(frames) { return frames.filter(b => b.lm).map(b => ({ x: (b.lm[15].x + b.lm[16].x) / 2, y: (b.lm[15].y + b.lm[16].y) / 2 })); }
 function drawLive(f) {
   fitOverlay(); const w = ov.width, h = ov.height; octx.clearRect(0, 0, w, h);
-  const d = det;
-  if (d.addr && d.state !== 'idle') { // 頭部基準圈
-    const n = d.addr.lm[0]; octx.strokeStyle = 'rgba(255,255,255,.7)'; octx.setLineDash([6, 6]); octx.lineWidth = 2;
-    octx.beginPath(); octx.arc(n.x * w, n.y * h, d.addr.F.torso * 0.2 * h, 0, 7); octx.stroke(); octx.setLineDash([]);
-  }
-  if (['back', 'down', 'follow'].includes(d.state)) { // 手部軌跡
-    const i0 = d.buf.indexOf(d.take); octx.strokeStyle = 'rgba(255,122,89,.9)'; octx.lineWidth = 4; octx.beginPath();
-    d.buf.slice(Math.max(0, i0)).forEach((b, i) => { if (!b.lm) return; const x = (b.lm[15].x + b.lm[16].x) / 2 * w, y = (b.lm[15].y + b.lm[16].y) / 2 * h; i ? octx.lineTo(x, y) : octx.moveTo(x, y); }); octx.stroke();
-  }
-  drawSkel(octx, f.lm, w, h, '#ffd23f', 3 * (devicePixelRatio || 1));
+  const d = det, ref = d.addr && d.state !== 'idle' ? d.addr.lm : null;
+  const tr = ['back', 'down', 'follow'].includes(d.state) ? handTrail(d.buf.slice(Math.max(0, d.buf.indexOf(d.take)))) : null;
+  drawAnalyzer(octx, f.lm, w, h, ref, tr);
 }
 
 // ---------- 聲音 ----------
@@ -87,7 +110,7 @@ let det, addrSaid = '';
 function newDetector(handlers = {}) {
   return new SwingDetector({
     bufMax: POOL - 10,
-    onPhase: p => { if (handlers.quiet) return; $('phase').textContent = PH(p); if (p === 'address') { beep(1046, 0.08); } },
+    onPhase: p => { if (handlers.quiet) return; $('phase').textContent = PH(p); if (p === 'address') { beep(1046, 0.08); } dashPhase(p); },
     onCue: c => { if (handlers.quiet) return; if (c === 'head') { beep(220, 0.12, 2); flash(t('headCue')); } },
     onSwing: sw => (handlers.onSwing || onMySwing)(sw),
   });
@@ -103,7 +126,7 @@ function process(src, tSec, d) {
 }
 
 // ---------- 即時模式 ----------
-let running = false, stream = null, wake = null, lastVT = -1, frames = 0, fpsT = performance.now(), replaying = false;
+let frozenUntil = 0, running = false, stream = null, wake = null, lastVT = -1, frames = 0, fpsT = performance.now(), replaying = false;
 async function startLive() {
   unlockAudio();
   if (running) return stopLive();
@@ -113,7 +136,7 @@ async function startLive() {
   } catch (e) { status(t('camFail')); $('stageMsg').textContent = t('camFailMsg', { e: e.message || e }); return; }
   video.srcObject = stream; await video.play();
   $('stage').classList.toggle('mirror', S.cam === 'user');
-  $('stage').style.aspectRatio = `${video.videoWidth}/${video.videoHeight}`;
+  setAR(video.videoWidth / video.videoHeight);
   $('stageMsg').style.display = 'none'; running = true; det = newDetector(); addrSaid = '';
   $('btnStart').textContent = t('stop'); status(t('detecting'), true);
   try { wake = await navigator.wakeLock?.request('screen'); } catch {}
@@ -130,7 +153,7 @@ function loop() {
     lastVT = video.currentTime;
     const f = process(video, performance.now() / 1000, det);
     if (f) {
-      drawLive(f); frames++;
+      if (performance.now() > frozenUntil) drawLive(f); frames++; dashLive(f);
       if (det.state === 'address' && !addrSaid) { const c = addressCheck(det.addr, S.view); if (c) { addrSaid = c; say(t(c)); } else addrSaid = 'ok'; }
       if (det.state === 'idle') addrSaid = '';
     }
@@ -139,8 +162,113 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
+// ---------- 儀表板 ----------
+let swingNo = 0, sessionSw = [], spd = [], chartFrozen = null, events = [], lastDash = 0, selTab = null;
+const PG = { stance: 'addr', backT: 'top', shTurn: 'top', hipTurn: 'top', xf: 'top', leadArm: 'top', shTiltTop: 'top', hipSway: 'top', tempo: 'impact', downT: 'impact', hipOpenImp: 'impact', shTiltImp: 'impact', hipSwayImp: 'impact', spine: 'impact', head: 'impact', backBend: 'finish', shift: 'finish' };
+const ORDER = ['addr', 'top', 'impact', 'finish'];
+const R2D = 180 / Math.PI;
+function ang3(wl, a, b, c) { if (!wl) return null; const A = wl[a], B = wl[b], C = wl[c]; const u = [A.x - B.x, A.y - B.y, A.z - B.z], v = [C.x - B.x, C.y - B.y, C.z - B.z]; const n = Math.hypot(...u) * Math.hypot(...v); return n ? Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / n))) * R2D : null; }
+function yaw(wl, a, b) { return wl ? Math.atan2(wl[a].z - wl[b].z, wl[a].x - wl[b].x) * R2D : null; }
+const wrapD = x => { while (x > 180) x -= 360; while (x < -180) x += 360; return x; };
+function spineT(wl) { if (!wl) return null; const v = { x: (wl[11].x + wl[12].x - wl[23].x - wl[24].x) / 2, y: (wl[11].y + wl[12].y - wl[23].y - wl[24].y) / 2, z: (wl[11].z + wl[12].z - wl[23].z - wl[24].z) / 2 }; return Math.acos(Math.max(-1, Math.min(1, -v.y / Math.hypot(v.x, v.y, v.z)))) * R2D; }
+const mps = f => (f.vel || 0) * 0.5; // 軀幹長約 0.5 m
+function handPeak(sw) { let m = 0; const t0 = sw.key.take.t, t1 = sw.key.finish.t; for (const f of sw.frames) if (f.t >= t0 && f.t <= t1 && f.F?.ok) m = Math.max(m, mps(f)); return m; }
+function setTab(p) { selTab = p; document.querySelectorAll('#phTabs button').forEach(b => b.classList.toggle('on', b.dataset.p === p)); }
+function dashPhase(p) {
+  const now = performance.now() / 1000;
+  if (p === 'address') { setTab('addr'); chartFrozen = null; events = [{ t: now, l: 'A' }]; renderChecks(null, []); $('tip').textContent = ''; $('spdState').textContent = t('st_address'); partial('addr'); }
+  else if (p === 'back') { setTab('back'); events.push({ t: now, l: '1' }); }
+  else if (p === 'down') { setTab('top'); setTimeout(() => det.state === 'down' && setTab('down'), 220); events.push({ t: det.top.t, l: 'T' }); partial('top'); }
+  else if (p === 'follow') { setTab('impact'); events.push({ t: det.impact.t, l: 'I' }); partial('impact'); }
+  else if (p === 'done') { setTab('finish'); }
+  else if (p === 'idle') { $('spdState').textContent = t('st_idle'); if (!current) { $('tip').textContent = t('cueIdle'); } }
+  if (p !== 'idle' && p !== 'address') $('spdState').textContent = t('st_' + p);
+}
+function partial(stage) { // 揮桿中途就先算出已經走過的階段
+  try {
+    const d = det, i = d.buf.indexOf(d.addr); if (i < 0) return;
+    const top = stage === 'addr' ? d.addr : d.top, imp = stage === 'impact' ? d.impact : top;
+    const key = { addr: d.addr, take: d.take || d.addr, top, impact: imp, finish: imp };
+    const an = analyze({ frames: d.buf.slice(i), key }, { hand: S.hand, view: S.view });
+    renderChecks(an.rows, ORDER.slice(0, ORDER.indexOf(stage) + 1));
+    if (stage !== 'addr') renderNums(an.m, swingNo + 1);
+  } catch (e) { console.warn(e); }
+}
+function renderChecks(rows, reached, n = swingNo + 1) {
+  $('checksTitle').textContent = t('checksTitle', { n });
+  const all = rows || REF.filter(r => !(r.face && S.view !== 'face'));
+  $('checks').innerHTML = all.map(r => {
+    const ok = rows && reached.includes(PG[r.k]) && r.v != null && isFinite(r.v);
+    const c = !ok ? '' : r.s >= 100 ? 'g' : r.s >= 60 ? 'y' : 'b';
+    return `<li><i class="${c}"></i><span>${esc(t('m_' + r.k).replace(' ★', ''))}</span><em>${ok ? esc(fmt(r, r.v)) : esc(t('waiting'))}</em></li>`;
+  }).join('');
+}
+function renderNums(m = {}, n = swingNo) {
+  $('numsTitle').textContent = t('numsTitle', { n });
+  const R = k => REF.find(r => r.k === k), v = (k, x) => x == null || !isFinite(x) ? '…' : fmt(R(k), x);
+  const items = [[t('m_tempo'), v('tempo', m.tempo)], [t('m_backT'), v('backT', m.backT)], [t('m_downT'), v('downT', m.downT)], [t('n_peak'), m.handPeak ? m.handPeak.toFixed(1) + ' m/s' : '…'], [t('m_shTurn'), v('shTurn', m.shTurn)], [t('m_hipOpenImp').replace(' ★', ''), v('hipOpenImp', m.hipOpenImp)]];
+  $('nums').innerHTML = items.map(([l, x]) => `<div><b>${esc(x)}</b>${esc(l)}</div>`).join('');
+}
+function renderReps() {
+  const list = sessionSw.slice(0, 3);
+  $('reps').innerHTML = [0, 1, 2].map(i => { const c = list[i]; return c ? `<button data-i="${i}" class="${c === current ? 'on' : ''}"><div class="r1"><span>${esc(t('swingN', { n: c.n }))}</span><b>${c.an.score ?? '–'}</b></div><div class="bar"><i style="width:${c.an.score ?? 0}%"></i></div></button>` : `<button disabled><div class="r1"><span>—</span><b>–</b></div><div class="bar"></div></button>`; }).join('');
+  $('reps').querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { current = list[+b.dataset.i]; showResult(current); });
+}
+function dashResult(c) {
+  $('psub').textContent = t('dashSub', { v: t(c.rec.view === 'face' ? 'face' : 'dtl'), n: c.n ?? '–' });
+  renderReps(); renderNums(c.an.m || c.rec.m, c.n ?? ''); renderChecks(c.an.rows.map(r => ({ ...r, s: r.s ?? scoreOf(r, r.v) })), ORDER, c.n ?? '');
+  if (c.sw) { // 定格這一桿的手速曲線
+    const k = c.sw.key, fr = c.sw.frames.filter(f => f.F?.ok);
+    chartFrozen = { pts: fr.map(f => ({ t: f.t, v: mps(f) })), ev: [{ t: k.take.t, l: '1' }, { t: k.top.t, l: 'T' }, { t: k.impact.t, l: 'I' }, { t: k.finish.t, l: 'F' }] };
+    drawChart(); setTab('finish');
+  }
+}
+function drawChart() {
+  const svg = $('chart'), W = 300, H = 110, P = 6;
+  let pts, ev;
+  if (chartFrozen) ({ pts, ev } = chartFrozen); else { const now = performance.now() / 1000; pts = spd.filter(p => p.t > now - 4); ev = events.filter(e => e.t > now - 4); }
+  if (pts.length < 2) { svg.innerHTML = ''; return; }
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, vmax = Math.max(4, ...pts.map(p => p.v)) * 1.1;
+  const X = x => P + (W - 2 * P) * (x - t0) / Math.max(0.001, t1 - t0), Y = v => H - P - (H - 2 * P) * v / vmax;
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
+  const grid = [0.25, 0.5, 0.75].map(g => `<line x1="0" x2="${W}" y1="${(H * g).toFixed(1)}" y2="${(H * g).toFixed(1)}" stroke="#2c3650" stroke-width="1"/>`).join('');
+  const evs = ev.filter(e => e.t >= t0 && e.t <= t1).map(e => `<line x1="${X(e.t).toFixed(1)}" x2="${X(e.t).toFixed(1)}" y1="0" y2="${H}" stroke="#9fb0c8" stroke-dasharray="2 3" stroke-width="1"/><text x="${(X(e.t) + 3).toFixed(1)}" y="12" fill="#c6d2e6" font-size="11" font-family="Barlow Condensed,sans-serif">${e.l}</text>`).join('');
+  const last = pts[pts.length - 1];
+  svg.innerHTML = `${grid}${evs}<path d="${d} L${X(t1).toFixed(1)},${H - P} L${X(t0).toFixed(1)},${H - P} Z" fill="rgba(63,208,255,.15)"/><path d="${d}" fill="none" stroke="#3fd0ff" stroke-width="2.2" vector-effect="non-scaling-stroke"/><text x="${W - 4}" y="${H - 8}" text-anchor="end" fill="#9fb0c8" font-size="10" font-family="Barlow Condensed,sans-serif">max ${vmax.toFixed(0)} m/s</text>${chartFrozen ? '' : `<circle cx="${X(last.t).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="3.5" fill="#ffc23d"/>`}`;
+  $('chartT').textContent = chartFrozen ? `${(t1 - t0).toFixed(1)} s` : t('last4');
+}
+function dashLive(f) {
+  if (f.F?.ok) spd.push({ t: f.t, v: mps(f) }); while (spd.length && spd[0].t < f.t - 6) spd.shift();
+  const now = performance.now(); if (now - lastDash < 90) return; lastDash = now;
+  if (['back', 'down', 'follow'].includes(det.state)) chartFrozen = null;
+  const v = f.F?.ok ? mps(f) : 0, prev = spd.length > 3 ? spd[spd.length - 4].v : v;
+  $('spd').textContent = v.toFixed(1); $('spdArrow').className = v >= prev ? 'up' : '';
+  if (!chartFrozen) drawChart();
+  const wl = f.wl, I = sideIx(), A = det.addr?.wl;
+  const shT = A && wl ? Math.abs(wrapD(yaw(wl, I.lSh, I.tSh) - yaw(A, I.lSh, I.tSh))) : null;
+  const hpT = A && wl ? Math.abs(wrapD(yaw(wl, I.lHip, I.tHip) - yaw(A, I.lHip, I.tHip))) : null;
+  const hd = det.addr && f.F?.ok ? Math.hypot(f.F.head.x - det.addr.F.head.x, f.F.head.y - det.addr.F.head.y) / det.addr.F.torso * 50 : null;
+  const deg = x => x == null || !isFinite(x) ? '–' : Math.round(x) + '°';
+  const rows = [['1', t('a_elbow'), deg(ang3(wl, I.lSh, I.lEl, I.lWr))], ['2', t('a_spine'), deg(spineT(wl))], ['3', t('a_leadKnee'), deg(ang3(wl, I.lHip, I.lKn, I.lAn))], ['4', t('a_trailKnee'), deg(ang3(wl, I.tHip, I.tKn, I.tAn))], ['', t('a_shTurn'), deg(shT)], ['', t('a_hipTurn'), deg(hpT)], ['', t('a_head'), hd == null ? '–' : Math.round(hd) + ' cm']];
+  $('live').innerHTML = rows.map(([n, l, x]) => `<li>${n ? `<i class="num">${n}</i>` : '<i class="dot"></i>'}<span>${esc(l)}</span><b>${esc(x)}</b></li>`).join('');
+}
+// 點揮桿階段分頁：在畫面上定格那個位置
+function phaseFrame(sw, p) {
+  const k = sw.key, mid = (a, b) => { const tm = (a.t + b.t) / 2; return sw.frames.reduce((x, f) => Math.abs(f.t - tm) < Math.abs(x.t - tm) ? f : x, a); };
+  return { addr: k.addr, back: mid(k.take, k.top), top: k.top, down: mid(k.top, k.impact), impact: k.impact, finish: k.finish }[p];
+}
+document.querySelectorAll('#phTabs button').forEach(b => b.onclick = () => {
+  if (!current?.sw) return; const f = phaseFrame(current.sw, b.dataset.p); if (!f?.lm) return;
+  setTab(b.dataset.p); replaying = false; frozenUntil = performance.now() + 4000;
+  if (!running) setAR(f.img.width / f.img.height);
+  $('stageMsg').style.display = 'none'; fitOverlay(); const w = ov.width, h = ov.height;
+  octx.drawImage(f.img, 0, 0, w, h); drawAnalyzer(octx, f.lm, w, h, current.sw.key.addr.lm, handTrail(current.sw.frames.filter(x => x.t >= current.sw.key.take.t && x.t <= f.t)));
+  $('phase').textContent = b.textContent;
+});
+function dashInit() { $('psub').textContent = t('dashSub', { v: t(S.view === 'face' ? 'face' : 'dtl'), n: '–' }); renderReps(); renderNums({}, swingNo + 1); renderChecks(null, []); if (!current) $('tip').textContent = t('cueIdle'); $('spdState').textContent = t('st_idle'); drawChart(); }
+
 // ---------- 一桿結束 ----------
-let current = null; // {sw, an, rec}
+// current 宣告在檔案前面
 function packKeys(sw) {
   const out = {};
   for (const k of ['addr', 'top', 'impact', 'finish']) { const f = sw.key[k]; out[k] = { img: f.img.toDataURL('image/jpeg', 0.8), lm: f.lm.map(p => ({ x: +p.x.toFixed(4), y: +p.y.toFixed(4), visibility: +(p.visibility ?? 1).toFixed(2) })), asp: f.asp }; }
@@ -149,8 +277,9 @@ function packKeys(sw) {
 function onMySwing(sw, opt = {}) {
   sw.frames.forEach(f => f.img = cloneCanvas(f.img));
   const an = analyze(sw, { hand: S.hand, view: S.view, timeScale: 1 });
+  an.m.handPeak = handPeak(sw);
   const rec = { id: Date.now(), t: Date.now(), score: an.score, m: an.m, tipK: an.tip.k, tipLow: an.tip.low, tip: tipText(an.tip, S.hand), view: S.view, hand: S.hand, keys: packKeys(sw) };
-  current = { sw, an, rec };
+  current = { sw, an, rec, n: ++swingNo }; sessionSw.unshift(current); while (sessionSw.length > 10) sessionSw.pop();
   const hist = store.get('hist', []); hist.unshift(rec); while (hist.length > 400) hist.pop();
   hist.forEach((h, i) => { if (i >= 30) delete h.keys; }); // 只保留最近 30 桿的畫面，數據全部保留
   while (!store.set('hist', hist) && hist.length > 1) { const o = hist.findLast(h => h.keys); if (o && hist.indexOf(o) > 0) delete o.keys; else hist.pop(); }
@@ -170,14 +299,11 @@ function tipText(tip, hand = S.hand) {
 }
 function showResult(c) {
   const { an } = c;
-  $('score').textContent = an.score ?? '–'; $('scoreLbl').textContent = t('scoreUnit');
+  $('score').textContent = an.score ?? '–';
   const tk = c.rec.tipK; $('drill').textContent = tk ? t('repDrill') + (getLang() === 'en' ? ': ' : '：') + t('d_' + tk) : '';
-  $('tip').textContent = c.rec.tipK !== undefined ? tipText({ k: c.rec.tipK, low: c.rec.tipLow }, c.rec.hand) : c.rec.tip; $('ai').textContent = '';
-  $('resBtns').hidden = false; $('keysCard').hidden = false; $('metricsCard').hidden = false;
-  $('btnReplay').hidden = !c.sw;
-  $('metrics').innerHTML = `<tr><th>${t('item')}</th><th>${t('thisSwing')}</th><th>${t('proRef')}</th></tr>` + an.rows.map(r => `<tr><td>${t('m_' + r.k)}</td><td class="${r.s == null ? '' : r.s === 100 ? 'g' : r.s < 60 ? 'b' : ''}">${fmt(r, r.v)}</td><td>${refTxt(r)}</td></tr>`).join('');
-  const k = $('keys'); k.innerHTML = ''; $('keysCard').hidden = !c.rec.keys; if (!c.rec.keys) return;
-  renderKeys(c.rec.keys).forEach(([lbl, cv]) => { const fg = document.createElement('figure'); fg.append(cv); const cap = document.createElement('figcaption'); cap.textContent = lbl; fg.append(cap); k.append(fg); });
+  $('tip').textContent = c.rec.tipK !== undefined ? tipText({ k: c.rec.tipK, low: c.rec.tipLow }, c.rec.hand) : c.rec.tip; $('ai').textContent = c.rec.ai ? t('aiPrefix') + c.rec.ai : '';
+  $('resBtns').hidden = false; $('btnReplay').hidden = !c.sw;
+  dashResult(c);
 }
 const KEYLBL = { addr: 1, top: 1, impact: 1, finish: 1 };
 const kl = k => t('k_' + k);
@@ -204,11 +330,11 @@ function replay() {
   const step = () => {
     const el = (performance.now() - start) / 1000 * SPEED; let f = fr[fr.length - 1];
     for (const x of fr) if (x.t - t0 >= el) { f = x; break; }
-    fitOverlay(); const w = ov.width, h = ov.height; octx.drawImage(f.img, 0, 0, w, h); drawSkel(octx, f.lm, w, h, '#ffd23f', 3 * (devicePixelRatio || 1));
+    fitOverlay(); const w = ov.width, h = ov.height; octx.drawImage(f.img, 0, 0, w, h); drawAnalyzer(octx, f.lm, w, h, current.sw.key.addr.lm, handTrail(fr.filter(x => x.t <= f.t && x.t >= current.sw.key.take.t)));
     $('phase').textContent = t('slowmo');
     if (el <= fr[fr.length - 1].t - t0 && replaying) requestAnimationFrame(step); else { replaying = false; $('phase').textContent = ''; octx.clearRect(0, 0, w, h); }
   };
-  if (!running) $('stage').style.aspectRatio = `${fr[0].img.width}/${fr[0].img.height}`;
+  if (!running) setAR(fr[0].img.width / fr[0].img.height);
   requestAnimationFrame(step);
 }
 $('stage').onclick = () => { if (replaying) replaying = false; };
@@ -425,7 +551,7 @@ function applyLang() {
   setLang(S.lang); applyStatic(); camLbl(); pickVoice();
   $('btnStart').textContent = running ? t('stop') : t('start');
   if (pose) status(running ? t('detecting') : t('ready'), running);
-  if (current) showResult(current);
+  dashInit(); if (current) showResult(current);
 }
-applyStatic();
+applyStatic(); dashInit();
 loadPose().catch(e => { status(t('modelFail')); $('stageMsg').textContent = t('modelFail') + ': ' + (e.message || e); });

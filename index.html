@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0e2a1f">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;700;800&display=swap" rel="stylesheet">
 <title>Swing Coach 揮桿教練</title>
 <style>
 /* VOICE: 練習場上的教練，短句、大字、一眼看懂
@@ -22,12 +23,12 @@ header h1{font-size:19px;margin:0;font-weight:700;flex:1}
 .pill.live{background:var(--acc);color:#1b1b1b;border-color:var(--acc)}
 #fps{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 .view{display:none;padding:0 12px}.view.on{display:block}
-.stage{position:relative;margin:0 auto;background:#06150f;border-radius:14px;overflow:hidden;max-height:62vh;aspect-ratio:9/16;max-width:100%}
+.stage{--ar:0.5625;--mh:62vh;position:relative;margin:0 auto;background:#06150f;border-radius:14px;overflow:hidden;aspect-ratio:var(--ar);width:min(100%,calc(var(--mh) * var(--ar)))}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
 .stage.mirror video,.stage.mirror canvas{transform:scaleX(-1)}
 .stage .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute);font-size:16px}
 .phase{position:absolute;left:10px;top:10px;font-size:22px;font-weight:800;text-shadow:0 2px 8px #000a}
-.flash{position:absolute;left:0;right:0;bottom:0;padding:14px;font-size:20px;font-weight:700;background:linear-gradient(transparent,#000c);display:none}
+.flash{position:absolute;left:0;right:0;bottom:0;padding:12px;font-size:17px;font-weight:700;background:linear-gradient(transparent,#000c);display:none}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 button,select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:8px 14px}
 button{cursor:pointer;font-weight:600}
@@ -62,41 +63,87 @@ nav button{flex:1;border:0;border-radius:0;background:none;min-height:58px;font-
 nav button.on{color:var(--acc)}
 .prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--acc)}
 @media(min-width:900px){.wrap{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:16px;align-items:start}}
+
+/* 分析儀表板 */
+.ana{display:grid;gap:10px}
+.panel{--pan:#1c2333;--pl:#2c3650;--cy:#3fd0ff;--yl:#ffc23d;background:var(--pan);border:1px solid var(--pl);border-radius:16px;padding:12px 14px;font-family:"Barlow Condensed","PingFang TC","Noto Sans TC",system-ui,sans-serif}
+.phead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.phead h2{margin:0;font-size:28px;font-weight:800;letter-spacing:.02em;line-height:1.1}
+.big b{font-size:52px;line-height:.9;font-weight:800;font-variant-numeric:tabular-nums}.big small{font-size:14px;color:var(--cy);margin-left:2px}
+.psub{color:#9fb0c8;font-size:15px;margin:2px 0 8px}
+.tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;background:#141a27;border-radius:8px;padding:3px}
+.tabs button{min-height:36px;padding:4px 2px;font-size:14px;border:0;border-radius:6px;background:transparent;color:#c6d2e6;font-family:inherit}
+.tabs button.on{background:var(--cy);color:#0b1220}
+.reps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}
+.reps button{min-height:54px;display:flex;flex-direction:column;align-items:stretch;padding:4px 8px;background:#141a27;border:1px solid var(--pl);border-radius:8px;font-family:inherit;color:#c6d2e6;font-weight:500}
+.reps button.on{border:2px solid var(--cy)}
+.reps .r1{display:flex;justify-content:space-between;align-items:baseline;font-size:13px}.reps .r1 b{font-size:26px;color:#fff}
+.reps .bar{height:4px;background:#2c3650;border-radius:2px;margin-top:4px}.reps .bar i{display:block;height:100%;background:var(--yl);border-radius:2px}
+.sec{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--pl);margin:12px 0 6px;padding-bottom:3px;font-size:16px;font-weight:700}
+.sec span+span{font-size:13px;color:#9fb0c8;font-weight:400}
+#chart{width:100%;height:110px;display:block;background:#141a27;border-radius:8px}
+.now{display:flex;align-items:flex-end;gap:6px;margin-top:8px}
+.now b{font-size:64px;line-height:.85;font-weight:800;font-variant-numeric:tabular-nums}.now small{font-size:15px;color:#9fb0c8}
+.now i{width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:12px solid var(--cy);margin:0 4px 8px}
+.now i.up{border-top:0;border-bottom:12px solid var(--yl)}
+.now div{display:flex;flex-direction:column;font-size:14px;color:#9fb0c8;line-height:1.2}.now em{font-style:normal;color:var(--cy)}
+.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px}
+.nums div{font-size:13px;color:#9fb0c8;line-height:1.1}.nums b{display:block;font-size:26px;color:#fff;font-weight:700}
+ul.live,ul.checks{list-style:none;margin:0;padding:0}
+ul.live li,ul.checks li{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:15px}
+ul.live li span,ul.checks li span{flex:1}
+ul.live li b{font-size:22px;color:var(--yl);font-weight:700;font-variant-numeric:tabular-nums}
+.live i{font-style:normal}.num{width:20px;height:20px;border-radius:50%;background:var(--yl);color:#1a1a1a;font-size:13px;font-weight:800;display:grid;place-items:center;flex:none}
+.dot{width:20px;display:grid;place-items:center;flex:none}.dot:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--yl)}
+ul.checks li i{width:11px;height:11px;border-radius:2px;background:#4a5670;flex:none}
+ul.checks li i.g{background:#7ee08a}ul.checks li i.y{background:var(--yl)}ul.checks li i.b{background:#ff7a59}
+ul.checks li em{font-style:normal;font-size:14px;color:#9fb0c8;font-variant-numeric:tabular-nums}
+.cue{margin-top:10px;background:var(--yl);color:#1a1a1a;border-radius:6px;padding:8px 10px;font-weight:700;font-size:17px;min-height:20px}
+.cue:empty{display:none}
+@media(orientation:landscape) and (min-width:640px){.ana{grid-template-columns:minmax(0,1fr) minmax(300px,380px);align-items:start}.stage{--mh:calc(100vh - 150px)}.panel{max-height:calc(100vh - 90px);overflow:auto}}
+@media(min-width:900px){.ana{grid-template-columns:minmax(0,1fr) 380px}}
 </style>
 </head>
 <body>
 <header><h1 data-i="title">揮桿教練</h1><span id="fps"></span><span class="pill" id="status" data-i="loading">載入中</span></header>
 
 <section class="view on" id="v-live">
-  <div class="wrap">
-    <div>
-      <div class="stage" id="stage">
-        <video id="video" playsinline muted></video>
-        <canvas id="overlay"></canvas>
-        <div class="phase" id="phase"></div>
-        <div class="flash" id="flash"></div>
-        <div class="msg" id="stageMsg" data-i="stageMsg"></div>
-      </div>
-      <div class="row">
-        <button class="primary" id="btnStart" data-i="start">開始即時教練</button>
-        <button id="btnCam" data-ia="camAria">鏡頭：後</button>
-        <button id="btnUpload" data-i="upload">上傳影片</button>
-        <input type="file" id="file" accept="video/*" hidden>
-      </div>
-      <div class="prog" id="prog" hidden><i></i></div>
+  <div class="ana">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="phase" id="phase"></div>
+      <div class="flash" id="flash"></div>
+      <div class="msg" id="stageMsg" data-i="stageMsg"></div>
     </div>
-    <div>
-      <div class="card" id="result">
-        <div class="score"><b id="score">–</b><span class="small" id="scoreLbl" data-i="scoreHint"></span></div>
-        <p class="tip" id="tip"></p>
-        <p class="small" id="drill"></p>
-        <div class="ai" id="ai"></div>
-        <div class="row" id="resBtns" hidden><button id="btnReplay" data-i="replay"></button><button id="btnBest" data-i="setBest"></button><button id="btnCmp" data-i="comparePro"></button></div>
-      </div>
-      <div class="card" id="keysCard" hidden><div class="keys" id="keys"></div></div>
-      <div class="card" id="metricsCard" hidden><table id="metrics"></table><p class="small" data-i="refNote"></p><p class="small" data-i="srcNote"></p></div>
-    </div>
+    <aside class="panel">
+      <div class="phead"><h2 data-i="dashTitle"></h2><div class="big"><b id="score">–</b><small>/100</small></div></div>
+      <div class="psub" id="psub"></div>
+      <div class="tabs" id="phTabs"><button data-p="addr" data-i="p_addr"></button><button data-p="back" data-i="p_back"></button><button data-p="top" data-i="p_top"></button><button data-p="down" data-i="p_down"></button><button data-p="impact" data-i="p_impact"></button><button data-p="finish" data-i="p_finish"></button></div>
+      <div class="reps" id="reps"></div>
+      <div class="sec"><span data-i="chartTitle"></span><span id="chartT"></span></div>
+      <svg id="chart" viewBox="0 0 300 110" preserveAspectRatio="none"></svg>
+      <div class="now"><b id="spd">0.0</b><small>m/s</small><i id="spdArrow"></i><div><span data-i="spdNow"></span><em id="spdState"></em></div></div>
+      <div class="sec"><span id="numsTitle"></span></div>
+      <div class="nums" id="nums"></div>
+      <div class="sec"><span data-i="liveTitle"></span><span data-i="nowLbl"></span></div>
+      <ul class="live" id="live"></ul>
+      <div class="sec"><span id="checksTitle"></span><span data-i="scored"></span></div>
+      <ul class="checks" id="checks"></ul>
+      <div class="cue" id="tip"></div>
+      <p class="small" id="drill"></p>
+      <div class="ai" id="ai"></div>
+    </aside>
   </div>
+  <div class="row">
+    <button class="primary" id="btnStart" data-i="start">開始即時教練</button>
+    <button id="btnCam" data-ia="camAria">鏡頭：後</button>
+    <button id="btnUpload" data-i="upload">上傳影片</button>
+    <input type="file" id="file" accept="video/*" hidden>
+  </div>
+  <div class="prog" id="prog" hidden><i></i></div>
+  <div class="row" id="resBtns" hidden><button id="btnReplay" data-i="replay"></button><button id="btnBest" data-i="setBest"></button><button id="btnCmp" data-i="comparePro"></button></div>
+  <p class="small" data-i="refNote"></p><p class="small" data-i="srcNote"></p>
 </section>
 
 <section class="view" id="v-cmp">
@@ -133,6 +180,6 @@ nav button.on{color:var(--acc)}
 </section>
 
 <nav id="nav"><button data-v="live" class="on" data-i="navLive"></button><button data-v="rep" data-i="navRep"></button><button data-v="cmp" data-i="navCmp"></button><button data-v="hist" data-i="navHist"></button><button data-v="set" data-i="navSet"></button></nav>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>
